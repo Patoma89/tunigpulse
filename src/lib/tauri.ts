@@ -1,0 +1,218 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  CleanExecutionResult,
+  CleanScanSummary,
+  CrashDoctorReport,
+  DebloatActionResult,
+  DebloatScanState,
+  DismCleanupResult,
+  DnsBenchmarkResult,
+  GamingBoostState,
+  LiveTelemetry,
+  NetworkAuditState,
+  PingNodeResult,
+  QuickRadarPath,
+  RepairCommandResult,
+  SecurityCenterState,
+  SpaceRadarResult,
+  StartupItem,
+  SystemAuditResponse,
+  TweakActionResult,
+  TweakItem,
+  WingetUpgradeItem,
+  WingetUpgradeResult,
+} from "../types/system";
+
+export async function fetchSystemAudit(forceRefresh = false): Promise<SystemAuditResponse> {
+  return invoke<SystemAuditResponse>("get_system_audit", { forceRefresh });
+}
+
+export async function fetchLiveTelemetry(): Promise<LiveTelemetry> {
+  return invoke<LiveTelemetry>("get_live_telemetry");
+}
+
+export async function fetchSupportReport(): Promise<string> {
+  return invoke<string>("generate_support_report");
+}
+
+export async function openDisplaySettings(): Promise<void> {
+  return invoke<void>("open_display_settings");
+}
+
+export async function openPowerSettings(): Promise<void> {
+  return invoke<void>("open_power_settings");
+}
+
+export async function scanCleaner(): Promise<CleanScanSummary> {
+  return invoke<CleanScanSummary>("scan_cleaner");
+}
+
+export async function runCleanup(targetIds: string[]): Promise<CleanExecutionResult> {
+  return invoke<CleanExecutionResult>("run_cleanup", { targetIds });
+}
+
+export async function runDismCleanup(): Promise<DismCleanupResult> {
+  return invoke<DismCleanupResult>("run_dism_cleanup");
+}
+
+export async function scanSpaceRadar(
+  rootPath: string,
+  minSizeMb: number
+): Promise<SpaceRadarResult> {
+  return invoke<SpaceRadarResult>("scan_space_radar", { rootPath, minSizeMb });
+}
+
+export async function revealInExplorer(path: string): Promise<void> {
+  return invoke<void>("reveal_in_explorer", { path });
+}
+
+export async function moveToRecycleBin(path: string): Promise<void> {
+  return invoke<void>("move_to_recycle_bin", { path });
+}
+
+export async function getQuickRadarPaths(): Promise<QuickRadarPath[]> {
+  return invoke<QuickRadarPath[]>("get_quick_radar_paths");
+}
+
+export async function getTweaks(): Promise<TweakItem[]> {
+  return invoke<TweakItem[]>("get_tweaks");
+}
+
+export async function applyTweak(
+  tweakId: string,
+  enable: boolean
+): Promise<TweakActionResult> {
+  return invoke<TweakActionResult>("apply_tweak", { tweakId, enable });
+}
+
+export async function getGamingState(): Promise<GamingBoostState> {
+  return invoke<GamingBoostState>("get_gaming_state");
+}
+
+export async function activateGamingBoost(
+  appExes: string[],
+  pauseSearchIndexer: boolean
+): Promise<GamingBoostState> {
+  return invoke<GamingBoostState>("activate_gaming_boost", {
+    appExes,
+    pauseSearchIndexer,
+  });
+}
+
+export async function deactivateGamingBoost(
+  relaunchApps: boolean
+): Promise<GamingBoostState> {
+  return invoke<GamingBoostState>("deactivate_gaming_boost", { relaunchApps });
+}
+
+export async function listStartupItems(): Promise<StartupItem[]> {
+  return invoke<StartupItem[]>("list_startup_items");
+}
+
+export async function toggleStartupItem(
+  scope: string,
+  name: string,
+  enable: boolean
+): Promise<void> {
+  return invoke<void>("toggle_startup_item", { scope, name, enable });
+}
+
+export async function getSecurityCenterState(): Promise<SecurityCenterState> {
+  return invoke<SecurityCenterState>("get_security_center_state");
+}
+
+export async function revertRollbackEntry(tweakId: string): Promise<string> {
+  return invoke<string>("revert_rollback_entry", { tweakId });
+}
+
+export async function revertAllRollbacks(): Promise<number> {
+  return invoke<number>("revert_all_rollbacks");
+}
+
+export async function createRestorePoint(description: string): Promise<string> {
+  return invoke<string>("create_restore_point", { description });
+}
+
+export async function getNetworkAudit(): Promise<NetworkAuditState> {
+  return invoke<NetworkAuditState>("get_network_audit");
+}
+
+export async function runPingJitterTest(): Promise<PingNodeResult[]> {
+  return invoke<PingNodeResult[]>("run_ping_jitter_test");
+}
+
+export async function runDnsBenchmark(): Promise<DnsBenchmarkResult[]> {
+  return invoke<DnsBenchmarkResult[]>("run_dns_benchmark");
+}
+
+export async function applyDnsProvider(
+  interfaceIndex: number,
+  interfaceAlias: string,
+  providerName: string,
+  servers: string[]
+): Promise<string> {
+  return invoke<string>("apply_dns_provider", {
+    interfaceIndex,
+    interfaceAlias,
+    providerName,
+    servers,
+  });
+}
+
+export async function setNetworkThrottlingTweak(
+  disableThrottling: boolean
+): Promise<string> {
+  return invoke<string>("set_network_throttling_tweak", { disableThrottling });
+}
+
+export async function flushDnsCache(): Promise<string> {
+  return invoke<string>("flush_dns_cache");
+}
+
+export async function scanDebloat(): Promise<DebloatScanState> {
+  return invoke<DebloatScanState>("scan_debloat");
+}
+
+export async function removeBloatPackages(
+  ids: string[]
+): Promise<DebloatActionResult> {
+  return invoke<DebloatActionResult>("remove_bloat_packages", { ids });
+}
+
+export async function setAntiReinstallPolicy(enable: boolean): Promise<string> {
+  return invoke<string>("set_anti_reinstall_policy", { enable });
+}
+
+export async function listWingetUpgrades(): Promise<WingetUpgradeItem[]> {
+  return invoke<WingetUpgradeItem[]>("list_winget_upgrades");
+}
+
+export async function runWingetUpgrade(
+  appIds: string[]
+): Promise<WingetUpgradeResult> {
+  return invoke<WingetUpgradeResult>("run_winget_upgrade", { appIds });
+}
+
+export async function getAdminStatus(): Promise<boolean> {
+  return invoke<boolean>("get_admin_status");
+}
+
+export async function relaunchAsAdmin(): Promise<void> {
+  return invoke<void>("relaunch_as_admin");
+}
+
+export async function scanCrashDoctor(): Promise<CrashDoctorReport> {
+  return invoke<CrashDoctorReport>("scan_crash_doctor");
+}
+
+export async function runWindowsRepair(action: string): Promise<RepairCommandResult> {
+  return invoke<RepairCommandResult>("run_windows_repair", { action });
+}
+
+export async function resetBaseline(): Promise<void> {
+  return invoke<void>("reset_baseline");
+}
+
+export async function hideToTray(): Promise<void> {
+  return invoke<void>("hide_to_tray");
+}

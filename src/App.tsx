@@ -1,0 +1,303 @@
+import { useCallback, useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import {
+  FileText,
+  Minimize2,
+  RefreshCw,
+  Share2,
+  ShieldAlert,
+  TrendingUp,
+} from "lucide-react";
+import { AuditSection } from "./components/AuditSection";
+import { CleanerView } from "./components/CleanerView";
+import { DebloatView } from "./components/DebloatView";
+import { DiscordCardModal } from "./components/DiscordCardModal";
+import { GamingView } from "./components/GamingView";
+import { HardwareSpecsGrid } from "./components/HardwareSpecsGrid";
+import { MaintenanceView } from "./components/MaintenanceView";
+import { NetworkView } from "./components/NetworkView";
+import { SecurityView } from "./components/SecurityView";
+import { Sidebar } from "./components/Sidebar";
+import { SupportReportModal } from "./components/SupportReportModal";
+import { TelemetryStrip } from "./components/TelemetryStrip";
+import { TweaksView } from "./components/TweaksView";
+import {
+  fetchLiveTelemetry,
+  fetchSystemAudit,
+  hideToTray,
+  relaunchAsAdmin,
+} from "./lib/tauri";
+import { applySkinToDocument, getInitialSkin, type SkinId } from "./lib/skins";
+import type { LiveTelemetry, NavTabId, SystemAuditResponse } from "./types/system";
+
+const TAB_TITLES: Record<NavTabId, string> = {
+  dashboard: "Diagnóstico y Salud del Sistema",
+  cleaner: "Limpieza Segura & Radar de Espacio",
+  tweaks: "Optimización Inteligente (Hardware-Aware)",
+  gaming: "Modo Juego & Programas de Inicio",
+  network: "Red, Latencia & Ping Doctor",
+  debloat: "Debloater Quirúrgico & Actualizador winget",
+  maintenance: "Doctor de Crashes & Reparación de Windows",
+  security: "Centro de Seguridad & Rollback",
+};
+
+export function App() {
+  const [activeTab, setActiveTab] = useState<NavTabId>("dashboard");
+  const [audit, setAudit] = useState<SystemAuditResponse | null>(null);
+  const [loadingAudit, setLoadingAudit] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [telemetry, setTelemetry] = useState<LiveTelemetry | null>(null);
+  const [cpuHistory, setCpuHistory] = useState<number[]>([]);
+  const [showDiscordCard, setShowDiscordCard] = useState(false);
+  const [showSupportModal, setShowSupportModal] = useState(false);
+  const [skinId, setSkinId] = useState<SkinId>(() => getInitialSkin());
+
+  useEffect(() => {
+    applySkinToDocument(skinId);
+  }, [skinId]);
+
+  const loadAudit = useCallback(async (forceRefresh = false) => {
+    try {
+      if (forceRefresh) setRefreshing(true);
+      else setLoadingAudit(true);
+      setError(null);
+      const data = await fetchSystemAudit(forceRefresh);
+      setAudit(data);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setLoadingAudit(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAudit(false);
+  }, [loadAudit]);
+
+  useEffect(() => {
+    const unlistenPromise = listen<NavTabId>("navigate-tab", (event) => {
+      setActiveTab(event.payload);
+    });
+    return () => {
+      void unlistenPromise.then((unlisten) => unlisten());
+    };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    const poll = async () => {
+      try {
+        const snap = await fetchLiveTelemetry();
+        if (!mounted) return;
+        setTelemetry(snap);
+        setCpuHistory((prev) => [...prev.slice(-29), snap.cpuUsagePercent]);
+      } catch {
+        // Ignore transient telemetry errors
+      }
+    };
+    void poll();
+    const timer = setInterval(poll, 1500);
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const chassisLabel = audit
+    ? audit.profile.os.chassis === "laptop"
+      ? "Notebook"
+      : audit.profile.os.chassis === "desktop"
+      ? "Desktop"
+      : "PC"
+    : "Detectando...";
+
+  const currentCFree =
+    audit?.profile.disks.find((d) =>
+      d.mountPoints.some((m) => m.toUpperCase().startsWith("C:"))
+    )?.freeGb ?? 0;
+
+  const scoreDelta =
+    audit?.baseline ? audit.healthScore - audit.baseline.initialHealthScore : 0;
+  const diskDelta =
+    audit?.baseline
+      ? Number((currentCFree - audit.baseline.initialCFreeGb).toFixed(1))
+      : 0;
+  const startupDelta =
+    audit?.baseline
+      ? audit.baseline.initialStartupCount -
+        audit.profile.powerAndGaming.startupAppCount
+      : 0;
+  const hasImprovement = scoreDelta > 0 || diskDelta >= 0.3 || startupDelta > 0;
+
+  return (
+    <div className="min-h-screen flex tp-app-bg bg-tech-grid text-zinc-100">
+      <Sidebar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        healthScore={audit?.healthScore ?? null}
+        chassisLabel={chassisLabel}
+        isAdmin={audit?.isAdmin ?? null}
+        skinId={skinId}
+        onChangeSkin={setSkinId}
+      />
+
+      <main className="flex-1 min-w-0 p-6 lg:p-8 overflow-y-auto space-y-6">
+        {audit && !audit.isAdmin && (
+          <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5 text-amber-100">
+              <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                Ejecutando en modo estándar: algunas funciones (DNS, Hibernación, DISM/SFC, Puntos de Restauración) requieren permisos de Administrador.
+              </span>
+            </div>
+            <button
+              onClick={() => void relaunchAsAdmin()}
+              className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold cursor-pointer shrink-0"
+            >
+              Reiniciar como Administrador
+            </button>
+          </div>
+        )}
+
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-bold text-white tracking-tight">
+              {TAB_TITLES[activeTab]}
+            </h2>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              {audit
+                ? `${audit.profile.os.osVersion} · Último escaneo: ${audit.profile.scannedAt}`
+                : "Analizando hardware y configuración de Windows..."}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => void hideToTray()}
+              title="Ocultar a la bandeja de Windows"
+              className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-300 text-xs font-medium border border-white/10 flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Minimize2 className="w-3.5 h-3.5" />
+              A Bandeja
+            </button>
+            <button
+              disabled={!audit}
+              onClick={() => setShowSupportModal(true)}
+              className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-40 text-zinc-200 text-xs font-medium border border-white/10 flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <FileText className="w-4 h-4 text-emerald-400" />
+              Diagnóstico Discord
+            </button>
+            <button
+              disabled={!audit}
+              onClick={() => setShowDiscordCard(true)}
+              className="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 disabled:opacity-40 text-cyan-200 text-xs font-semibold border border-cyan-500/30 flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <Share2 className="w-4 h-4 text-cyan-400" />
+              Spec Card PNG
+            </button>
+            <button
+              disabled={refreshing || loadingAudit}
+              onClick={() => void loadAudit(true)}
+              className="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
+              Re-escanear
+            </button>
+          </div>
+        </header>
+
+        {activeTab === "dashboard" && (
+          <>
+            <TelemetryStrip
+              telemetry={telemetry}
+              cpuHistory={cpuHistory}
+              profile={audit?.profile ?? null}
+            />
+
+            {audit?.baseline && hasImprovement && (
+              <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-100">
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>
+                    <strong>Progreso desde tu línea base ({audit.baseline.capturedAt}):</strong>
+                    {scoreDelta > 0 ? ` +${scoreDelta} pts de salud` : ""}
+                    {diskDelta >= 0.3 ? ` · +${diskDelta} GB recuperados en C:` : ""}
+                    {startupDelta > 0 ? ` · ${startupDelta} apps menos al inicio` : ""}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {error && (
+              <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+                Error al escanear el sistema: {error}
+              </div>
+            )}
+
+            {loadingAudit && !audit ? (
+              <div className="space-y-4">
+                <div className="glass-panel rounded-2xl p-6 animate-pulse space-y-3">
+                  <div className="h-4 w-64 bg-white/10 rounded" />
+                  <div className="h-16 bg-white/5 rounded-xl" />
+                  <div className="h-16 bg-white/5 rounded-xl" />
+                </div>
+              </div>
+            ) : (
+              audit && (
+                <>
+                  <AuditSection
+                    findings={audit.findings}
+                    healthScore={audit.healthScore}
+                  />
+                  <HardwareSpecsGrid profile={audit.profile} />
+                </>
+              )
+            )}
+          </>
+        )}
+
+        {activeTab === "cleaner" && (
+          <CleanerView onAfterCleanup={() => void loadAudit(true)} />
+        )}
+
+        {activeTab === "tweaks" && (
+          <TweaksView
+            profile={audit?.profile ?? null}
+            onAfterChange={() => void loadAudit(true)}
+          />
+        )}
+
+        {activeTab === "gaming" && <GamingView />}
+
+        {activeTab === "network" && <NetworkView />}
+
+        {activeTab === "debloat" && <DebloatView />}
+
+        {activeTab === "maintenance" && (
+          <MaintenanceView isAdmin={audit?.isAdmin ?? false} />
+        )}
+
+        {activeTab === "security" && (
+          <SecurityView onAfterRevert={() => void loadAudit(true)} />
+        )}
+      </main>
+
+      {showDiscordCard && audit && (
+        <DiscordCardModal
+          audit={audit}
+          skinId={skinId}
+          onClose={() => setShowDiscordCard(false)}
+        />
+      )}
+      {showSupportModal && (
+        <SupportReportModal onClose={() => setShowSupportModal(false)} />
+      )}
+    </div>
+  );
+}
+
+export default App;

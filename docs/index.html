@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="es" data-skin="cyan">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TunigPulse v1.0.0 — Diagnóstico y Optimización Hardware-Aware para Windows</title>
+    <meta
+      name="description"
+      content="Optimizador y centro de diagnóstico Hardware-Aware para Windows (Tauri v2 + Rust). Cero humo, 100% reversible, pensado para gamers y comunidades de Discord."
+    />
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <style>
+      :root {
+        --bg: #090b10;
+        --bg-card: rgba(18, 22, 33, 0.85);
+        --border: rgba(255, 255, 255, 0.09);
+        --text: #f4f4f5;
+        --muted: #a1a1aa;
+        --accent: #22d3ee;
+        --accent-2: #34d399;
+        --accent-soft: rgba(34, 211, 238, 0.14);
+        --glow-1: rgba(6, 182, 212, 0.18);
+        --glow-2: rgba(16, 185, 129, 0.12);
+      }
+
+      [data-skin="crimson"] {
+        --bg: #0d080a;
+        --bg-card: rgba(28, 15, 20, 0.88);
+        --border: rgba(251, 113, 133, 0.16);
+        --accent: #fb7185;
+        --accent-2: #fb923c;
+        --accent-soft: rgba(244, 63, 94, 0.16);
+        --glow-1: rgba(244, 63, 94, 0.22);
+        --glow-2: rgba(249, 115, 22, 0.14);
+      }
+
+      [data-skin="matrix"] {
+        --bg: #050a07;
+        --bg-card: rgba(11, 23, 15, 0.88);
+        --border: rgba(74, 222, 128, 0.16);
+        --accent: #4ade80;
+        --accent-2: #10b981;
+        --accent-soft: rgba(34, 197, 94, 0.16);
+        --glow-1: rgba(34, 197, 94, 0.22);
+        --glow-2: rgba(16, 185, 129, 0.12);
+      }
+
+      [data-skin="blurple"] {
+        --bg: #090a14;
+        --bg-card: rgba(20, 22, 42, 0.88);
+        --border: rgba(129, 140, 248, 0.18);
+        --accent: #818cf8;
+        --accent-2: #c084fc;
+        --accent-soft: rgba(99, 102, 241, 0.18);
+        --glow-1: rgba(99, 102, 241, 0.24);
+        --glow-2: rgba(192, 132, 252, 0.14);
+      }
+
+      [data-skin="oled"] {
+        --bg: #000000;
+        --bg-card: rgba(14, 14, 17, 0.94);
+        --border: rgba(255, 255, 255, 0.13);
+        --accent: #f4f4f5;
+        --accent-2: #a1a1aa;
+        --accent-soft: rgba(255, 255, 255, 0.1);
+        --glow-1: rgba(255, 255, 255, 0.07);
+        --glow-2: rgba(161, 161, 170, 0.05);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+        background-color: var(--bg);
+        color: var(--text);
+        background-image:
+          radial-gradient(circle at 15% 0%, var(--glow-1), transparent 40%),
+          radial-gradient(circle at 85% 15%, var(--glow-2), transparent 36%),
+          linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+        background-size: auto, auto, 44px 44px, 44px 44px;
+        line-height: 1.6;
+        transition: background-color 0.25s ease;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      .container {
+        max-width: 1140px;
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+
+      /* Navbar */
+      .nav {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        backdrop-filter: blur(14px);
+        background: rgba(9, 11, 16, 0.72);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .nav-inner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        min-height: 68px;
+        flex-wrap: wrap;
+        padding: 10px 0;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-weight: 800;
+        font-size: 1.1rem;
+        letter-spacing: -0.02em;
+      }
+
+      .brand img {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+      }
+
+      .brand-tag {
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        border: 1px solid var(--border);
+      }
+
+      .nav-right {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+
+      .skin-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid var(--border);
+        padding: 5px 8px;
+        border-radius: 999px;
+      }
+
+      .skin-bar span {
+        font-size: 0.72rem;
+        color: var(--muted);
+        margin-right: 4px;
+        font-weight: 600;
+      }
+
+      .skin-dot {
+        width: 20px;
+        height: 20px;
+        border-radius: 999px;
+        border: 2px solid transparent;
+        cursor: pointer;
+        transition: transform 0.15s ease, border-color 0.15s ease;
+      }
+
+      .skin-dot:hover {
+        transform: scale(1.12);
+      }
+
+      .skin-dot.active {
+        border-color: #ffffff;
+        transform: scale(1.15);
+      }
+
+      /* Hero */
+      .hero {
+        padding: 64px 0 48px;
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        gap: 36px;
+        align-items: center;
+      }
+
+      @media (max-width: 900px) {
+        .hero {
+          grid-template-columns: 1fr;
+          padding-top: 40px;
+        }
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        border: 1px solid var(--border);
+        margin-bottom: 18px;
+      }
+
+      h1 {
+        font-size: clamp(2.1rem, 4.3vw, 3.35rem);
+        line-height: 1.08;
+        letter-spacing: -0.035em;
+        margin: 0 0 18px;
+        font-weight: 800;
+      }
+
+      .gradient-text {
+        background: linear-gradient(120deg, var(--accent), var(--accent-2));
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+
+      .hero-sub {
+        color: var(--muted);
+        font-size: 1.05rem;
+        margin: 0 0 28px;
+        max-width: 560px;
+      }
+
+      .cta-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 13px 20px;
+        border-radius: 14px;
+        font-weight: 700;
+        font-size: 0.9rem;
+        transition: transform 0.15s ease, opacity 0.15s ease, background 0.15s ease;
+        cursor: pointer;
+        border: 1px solid transparent;
+      }
+
+      .btn:hover {
+        transform: translateY(-1px);
+      }
+
+      .btn-primary {
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        color: #090b10;
+      }
+
+      .btn-secondary {
+        background: rgba(255, 255, 255, 0.05);
+        border-color: var(--border);
+        color: var(--text);
+      }
+
+      .meta-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 18px;
+        font-size: 0.8rem;
+        color: var(--muted);
+      }
+
+      /* Mock Dashboard Preview */
+      .preview-card {
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: 22px;
+        padding: 22px;
+        box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.75);
+      }
+
+      .preview-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 14px;
+        margin-bottom: 16px;
+      }
+
+      .score-badge {
+        font-size: 1.35rem;
+        font-weight: 800;
+        color: var(--accent-2);
+      }
+
+      .preview-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 11px 12px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(255, 255, 255, 0.05);
+        margin-bottom: 10px;
+        font-size: 0.82rem;
+      }
+
+      .preview-row:last-child {
+        margin-bottom: 0;
+      }
+
+      .tag {
+        font-size: 0.7rem;
+        font-weight: 700;
+        padding: 3px 8px;
+        border-radius: 999px;
+        flex-shrink: 0;
+      }
+
+      .tag-ok {
+        background: rgba(52, 211, 153, 0.14);
+        color: #6ee7b7;
+      }
+
+      .tag-warn {
+        background: rgba(251, 191, 36, 0.14);
+        color: #fcd34d;
+      }
+
+      .tag-crit {
+        background: rgba(251, 113, 133, 0.15);
+        color: #fda4af;
+      }
+
+      /* Sections */
+      section {
+        padding: 44px 0;
+      }
+
+      .section-head {
+        margin-bottom: 26px;
+      }
+
+      .section-head h2 {
+        font-size: 1.75rem;
+        margin: 0 0 8px;
+        letter-spacing: -0.025em;
+      }
+
+      .section-head p {
+        color: var(--muted);
+        margin: 0;
+        max-width: 660px;
+      }
+
+      .grid-4 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+        gap: 16px;
+      }
+
+      .card {
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 20px;
+      }
+
+      .card h3 {
+        margin: 0 0 8px;
+        font-size: 1rem;
+        color: var(--accent);
+      }
+
+      .card p {
+        margin: 0;
+        font-size: 0.87rem;
+        color: #d4d4d8;
+      }
+
+      .notice-box {
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 24px;
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 20px;
+        align-items: center;
+      }
+
+      @media (max-width: 750px) {
+        .notice-box {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      footer {
+        padding: 36px 0 48px;
+        border-top: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 0.85rem;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <nav class="nav">
+      <div class="container nav-inner">
+        <a href="#" class="brand">
+          <img src="./favicon.png" alt="TunigPulse" />
+          <span>TunigPulse</span>
+          <span class="brand-tag">v1.0.0</span>
+        </a>
+
+        <div class="nav-right">
+          <div class="skin-bar" title="Probá las 5 skins de la app">
+            <span>Skins:</span>
+            <button
+              class="skin-dot active"
+              data-set-skin="cyan"
+              title="Pulse Cyan"
+              style="background: linear-gradient(135deg, #22d3ee, #10b981)"
+            ></button>
+            <button
+              class="skin-dot"
+              data-set-skin="crimson"
+              title="Crimson ROG"
+              style="background: linear-gradient(135deg, #fb7185, #f97316)"
+            ></button>
+            <button
+              class="skin-dot"
+              data-set-skin="matrix"
+              title="Neon Matrix"
+              style="background: linear-gradient(135deg, #4ade80, #10b981)"
+            ></button>
+            <button
+              class="skin-dot"
+              data-set-skin="blurple"
+              title="Discord Blurple"
+              style="background: linear-gradient(135deg, #818cf8, #c084fc)"
+            ></button>
+            <button
+              class="skin-dot"
+              data-set-skin="oled"
+              title="Stealth OLED"
+              style="background: linear-gradient(135deg, #f4f4f5, #52525b)"
+            ></button>
+          </div>
+
+          <a
+            class="btn btn-secondary"
+            style="padding: 9px 14px; font-size: 0.82rem"
+            href="https://github.com/Patoma89/tunigpulse"
+            target="_blank"
+            rel="noopener"
+          >
+            GitHub
+          </a>
+        </div>
+      </div>
+    </nav>
+
+    <main class="container">
+      <section class="hero">
+        <div>
+          <span class="pill">Tauri v2 + Rust · ~2.55 MB · Open Source MIT</span>
+          <h1>
+            Optimizá tu PC con
+            <span class="gradient-text">ingeniería real</span>, cero humo.
+          </h1>
+          <p class="hero-sub">
+            TunigPulse analiza tu procesador, RAM, discos SMART, monitores y red antes de sugerir un solo ajuste. Todo es transparente, seguro para gaming y <strong>100% reversible</strong>.
+          </p>
+
+          <div class="cta-row">
+            <a
+              class="btn btn-primary"
+              href="https://github.com/Patoma89/tunigpulse/releases/download/v1.0.0/TunigPulse_1.0.0_x64-setup.exe"
+            >
+              Descargar Instalador Windows (2.55 MB)
+            </a>
+            <a
+              class="btn btn-secondary"
+              href="https://github.com/Patoma89/tunigpulse/releases/download/v1.0.0/tunigpulse-portable-v1.0.0.exe"
+            >
+              Portable .exe
+            </a>
+          </div>
+
+          <div class="meta-row">
+            <span>Windows 10 / 11 (x64)</span>
+            <span>·</span>
+            <span>5 Skins + Spec Card PNG para Discord</span>
+            <span>·</span>
+            <span>Rollback Journal automático</span>
+          </div>
+        </div>
+
+        <div class="preview-card">
+          <div class="preview-top">
+            <div>
+              <strong style="display: block; font-size: 0.95rem">Auditoría Hardware-Aware</strong>
+              <span style="font-size: 0.76rem; color: var(--muted)">
+                Detecta errores reales de armado y Windows
+              </span>
+            </div>
+            <div class="score-badge">93/100</div>
+          </div>
+
+          <div class="preview-row">
+            <span><strong>Ryzen X3D / Intel Híbrido:</strong> Plan Equilibrado CPPC2</span>
+            <span class="tag tag-ok">Óptimo</span>
+          </div>
+          <div class="preview-row">
+            <span><strong>Trampa 60 Hz:</strong> Monitor 165 Hz corriendo a 60 Hz</span>
+            <span class="tag tag-crit">Crítico</span>
+          </div>
+          <div class="preview-row">
+            <span><strong>RAM sin XMP/EXPO:</strong> DDR4/DDR5 en frecuencia base</span>
+            <span class="tag tag-warn">Aviso</span>
+          </div>
+          <div class="preview-row">
+            <span><strong>Cable Ethernet:</strong> Enlace negociado a 100 Mbps</span>
+            <span class="tag tag-crit">Crítico</span>
+          </div>
+          <div class="preview-row">
+            <span><strong>GameDVR Off:</strong> Game Bar preservada (X3D safe)</span>
+            <span class="tag tag-ok">Óptimo</span>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-head">
+          <h2>Por qué no rompe tu PC (diferencia con los "boosters")</h2>
+          <p>
+            La mayoría de scripts copian tweaks de Windows 7 a ciegas. TunigPulse respeta cómo funcionan los procesadores y juegos modernos.
+          </p>
+        </div>
+
+        <div class="grid-4">
+          <div class="card">
+            <h3>Ryzen CPPC2 & Intel Híbrido</h3>
+            <p>
+              Mantiene el plan <strong>Equilibrado</strong> para no romper el boost ni el Core Parking en Ryzen X3D o Intel Thread Director, y desactiva USB/PCIe ASPM solo en Desktop.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Game Bar Intacta</h3>
+            <p>
+              Apaga la grabación continua (GameDVR) sin desinstalar Xbox Game Bar, evitando caídas de FPS en Ryzen X3D dual-CCD y problemas en Game Pass.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Limpieza Anti-Stutter</h3>
+            <p>
+              Nunca borra <code>Prefetch</code> en SSD, separa el reset de Shaders GPU, conserva los últimos 5 Minidumps BSOD y nunca cierra sesión de Discord o Spotify.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Red UDP sin Humo TCP</h3>
+            <p>
+              No arruina tus descargas de Steam tocando TCP Auto-Tuning. Audita cable/Wi-Fi, mide Ping/Jitter a São Paulo y protege túneles VPN activos.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-head">
+          <h2>8 Módulos Integrados en v1.0.0</h2>
+          <p>Todo en un solo binario nativo en Rust que consume poquísima RAM.</p>
+        </div>
+
+        <div class="grid-4">
+          <div class="card">
+            <h3>1. Diagnóstico & Discord Cards</h3>
+            <p>
+              Telemetría en vivo, 7 detectores de armado, Spec Card PNG 1200×630 (con 5 skins) y reporte técnico de errores para soporte.
+            </p>
+          </div>
+          <div class="card">
+            <h3>2. Limpieza & Radar de Gigas</h3>
+            <p>
+              Limpieza en 2 niveles + Mini-WizTree rápido para cazar ISOs y carpetas gigantes con envío seguro a Papelera.
+            </p>
+          </div>
+          <div class="card">
+            <h3>3. Optimización Smart</h3>
+            <p>
+              Switches adaptados a Desktop/Notebook (Mouse 1:1, Hibernación, GameDVR, USB/PCIe) con snapshot previo automático.
+            </p>
+          </div>
+          <div class="card">
+            <h3>4. Modo Juego & Inicio</h3>
+            <p>
+              Pre-Game Boost temporal con Watchdog anti-corte de luz, lista blanca intocable (Discord, OBS, Vanguard/EAC) y gestor StartupApproved.
+            </p>
+          </div>
+          <div class="card">
+            <h3>5. Red & Ping Doctor</h3>
+            <p>
+              Test de Ping & Jitter a Sudamérica, Benchmark real de DNS con cambio en 1 clic, Guardia VPN y NetworkThrottlingIndex.
+            </p>
+          </div>
+          <div class="card">
+            <h3>6. Debloater & winget</h3>
+            <p>
+              Lista Roja protegida, guardia de carpetas OneDrive, detector OEM/Antivirus y actualizador silencioso de programas con winget.
+            </p>
+          </div>
+          <div class="card">
+            <h3>7. Doctor de Crashes & SFC</h3>
+            <p>
+              Analiza eventos WHEA, TDR de GPU (nvlddmkm/amdkmdag), Kernel-Power 41, dispositivos PnP y ejecuta DISM / SFC /scannow.
+            </p>
+          </div>
+          <div class="card">
+            <h3>8. Centro de Seguridad</h3>
+            <p>
+              Historial completo en <code>journal.json</code> para revertir 1 a 1 o todo junto, Puntos de Restauración y comparativa Antes/Después.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="notice-box">
+          <div>
+            <h3 style="margin: 0 0 6px; font-size: 1.05rem">
+              Nota sobre Windows SmartScreen
+            </h3>
+            <p style="margin: 0; font-size: 0.88rem; color: var(--muted)">
+              Como TunigPulse es un proyecto open-source sin certificado comercial de pago, Windows Defender SmartScreen puede mostrar un aviso la primera vez. Podés hacer clic en <strong>"Más información → Ejecutar de todas formas"</strong>, verificar los hashes SHA-256 en el Release o compilar el código vos mismo.
+            </p>
+          </div>
+          <a
+            class="btn btn-secondary"
+            href="https://github.com/Patoma89/tunigpulse/releases/tag/v1.0.0"
+            target="_blank"
+            rel="noopener"
+          >
+            Ver Release v1.0.0 y SHA-256
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="container">
+      <span>TunigPulse v1.0.0 · Licencia MIT · Hecho para la banda de Discord</span>
+      <span>
+        <a href="https://github.com/Patoma89/tunigpulse" target="_blank" rel="noopener">
+          github.com/Patoma89/tunigpulse
+        </a>
+      </span>
+    </footer>
+
+    <script>
+      const root = document.documentElement;
+      const buttons = document.querySelectorAll("[data-set-skin]");
+      function setSkin(id) {
+        root.setAttribute("data-skin", id);
+        buttons.forEach((b) => b.classList.toggle("active", b.dataset.setSkin === id));
+      }
+      buttons.forEach((btn) => {
+        btn.addEventListener("click", () => setSkin(btn.dataset.setSkin));
+      });
+    </script>
+  </body>
+</html>

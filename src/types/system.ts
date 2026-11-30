@@ -1,0 +1,482 @@
+export type CpuVendor = "amd" | "intel" | "other";
+
+export type CpuArchClass =
+  | "amdRyzenX3DDualCcd"
+  | "amdRyzenX3D"
+  | "amdRyzenModern"
+  | "intelHybrid"
+  | "standard";
+
+export type ChassisType = "desktop" | "laptop" | "unknown";
+
+export interface CpuProfile {
+  name: string;
+  vendor: CpuVendor;
+  archClass: CpuArchClass;
+  physicalCores: number;
+  logicalCores: number;
+  baseClockMhz: number;
+  amdChipsetDriverOk: boolean | null;
+  amd3dvcacheServiceRunning: boolean | null;
+}
+
+export interface RamModuleInfo {
+  manufacturer: string;
+  partNumber: string;
+  capacityGb: number;
+  configuredSpeedMhz: number;
+  ratedSpeedMhz: number;
+  memoryType: string;
+  deviceLocator: string;
+  bankLabel: string;
+}
+
+export interface RamProfile {
+  totalGb: number;
+  moduleCount: number;
+  memoryType: string;
+  configuredSpeedMhz: number;
+  ratedSpeedMhz: number;
+  channelMode: string;
+  suspectedWrongSlots: boolean;
+  suspectedNoXmp: boolean;
+  modules: RamModuleInfo[];
+}
+
+export interface GpuInfo {
+  name: string;
+  vramGb: number;
+  driverVersion: string;
+  driverDate: string;
+  rebarEnabled: boolean | null;
+  pcieLinkInfo: string | null;
+}
+
+export interface DiskInfo {
+  model: string;
+  mediaType: string;
+  busType: string;
+  mountPoints: string[];
+  totalGb: number;
+  freeGb: number;
+  freePercent: number;
+  healthStatus: string;
+  wearPercent: number | null;
+  temperatureC: number | null;
+  readErrors: number | null;
+  writeErrors: number | null;
+}
+
+export interface MonitorInfo {
+  deviceName: string;
+  friendlyName: string;
+  isPrimary: boolean;
+  width: number;
+  height: number;
+  currentHz: number;
+  maxSupportedHz: number;
+}
+
+export interface PowerAndGamingConfig {
+  activePlanGuid: string;
+  activePlanName: string;
+  planKind: string;
+  gameModeEnabled: boolean;
+  gameDvrBackgroundRecording: boolean;
+  hagsEnabled: boolean | null;
+  vbsEnabled: boolean | null;
+  pagefileOnHddWhenSsdExists: boolean;
+  pagefileLocations: string[];
+  startupAppCount: number;
+}
+
+export interface MinidumpInfo {
+  fileName: string;
+  modifiedAt: string;
+  sizeKb: number;
+}
+
+export interface OsProfile {
+  osName: string;
+  osVersion: string;
+  buildNumber: string;
+  hostname: string;
+  uptimeHours: number;
+  chassis: ChassisType;
+  minidumps: MinidumpInfo[];
+}
+
+export interface SystemProfile {
+  scannedAt: string;
+  cpu: CpuProfile;
+  ram: RamProfile;
+  gpus: GpuInfo[];
+  disks: DiskInfo[];
+  monitors: MonitorInfo[];
+  powerAndGaming: PowerAndGamingConfig;
+  os: OsProfile;
+}
+
+export type AuditSeverity = "critical" | "warning" | "optimal" | "info";
+
+export interface AuditFinding {
+  id: string;
+  category: string;
+  severity: AuditSeverity;
+  title: string;
+  summary: string;
+  whyItMatters: string;
+  hardwareContext: string;
+  recommendedAction: string;
+  actionKind: string | null;
+}
+
+export interface BaselineSnapshot {
+  capturedAt: string;
+  initialHealthScore: number;
+  initialCFreeGb: number;
+  initialStartupCount: number;
+  initialCriticalCount: number;
+  initialWarningCount: number;
+}
+
+export interface SystemAuditResponse {
+  profile: SystemProfile;
+  findings: AuditFinding[];
+  healthScore: number;
+  baseline: BaselineSnapshot | null;
+  isAdmin: boolean;
+}
+
+export interface TopProcessInfo {
+  name: string;
+  pid: number;
+  cpuPercent: number;
+  memoryMb: number;
+}
+
+export interface LiveTelemetry {
+  cpuUsagePercent: number;
+  ramUsedGb: number;
+  ramTotalGb: number;
+  ramUsagePercent: number;
+  netRxKbps: number;
+  netTxKbps: number;
+  gpuTempC: number | null;
+  gpuUsagePercent: number | null;
+  topProcesses: TopProcessInfo[];
+}
+
+export type NavTabId =
+  | "dashboard"
+  | "cleaner"
+  | "tweaks"
+  | "gaming"
+  | "network"
+  | "debloat"
+  | "maintenance"
+  | "security";
+
+export type CleanTier = "routineSafe" | "maintenanceAdvanced";
+
+export interface CleanTarget {
+  id: string;
+  name: string;
+  tier: CleanTier;
+  category: string;
+  description: string;
+  safetyNote: string;
+  warningNote: string | null;
+  blockedReason: string | null;
+  sizeBytes: number;
+  sizeMb: number;
+  fileCount: number;
+  defaultSelected: boolean;
+  pathsPreview: string[];
+}
+
+export interface SteamRedistItem {
+  gameName: string;
+  folderPath: string;
+  sizeBytes: number;
+  sizeMb: number;
+}
+
+export interface CleanScanSummary {
+  scannedAt: string;
+  routineTargets: CleanTarget[];
+  advancedTargets: CleanTarget[];
+  steamRedists: SteamRedistItem[];
+  totalRoutineMb: number;
+  totalAdvancedMb: number;
+}
+
+export interface CleanTargetResult {
+  id: string;
+  name: string;
+  freedBytes: number;
+  freedMb: number;
+  deletedFiles: number;
+  skippedLocked: number;
+  error: string | null;
+}
+
+export interface CleanExecutionResult {
+  totalFreedBytes: number;
+  totalFreedMb: number;
+  totalDeletedFiles: number;
+  totalSkippedLocked: number;
+  results: CleanTargetResult[];
+}
+
+export interface DismCleanupResult {
+  success: boolean;
+  summary: string;
+  freedEstimateMb: number;
+}
+
+export interface LargeFileEntry {
+  name: string;
+  path: string;
+  sizeBytes: number;
+  sizeMb: number;
+  extension: string;
+  modifiedAt: string;
+  category: string;
+}
+
+export interface LargeFolderEntry {
+  name: string;
+  path: string;
+  sizeBytes: number;
+  sizeMb: number;
+  fileCount: number;
+}
+
+export interface SpaceRadarResult {
+  rootPath: string;
+  scannedFiles: number;
+  totalScannedGb: number;
+  durationMs: number;
+  topFiles: LargeFileEntry[];
+  topFolders: LargeFolderEntry[];
+}
+
+export type QuickRadarPath = [string, string];
+
+export type TweakApplicability =
+  | "recommended"
+  | "optional"
+  | "notRecommended"
+  | "blocked";
+
+export interface TweakItem {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  hardwareReason: string;
+  impactLabel: string;
+  applicability: TweakApplicability;
+  isApplied: boolean;
+  hasRollback: boolean;
+  requiresReboot: boolean;
+  blockedReason: string | null;
+  extraMetric: string | null;
+}
+
+export interface TweakActionResult {
+  tweakId: string;
+  applied: boolean;
+  message: string;
+}
+
+export interface GamingCandidateApp {
+  exeName: string;
+  displayName: string;
+  category: string;
+  ramMb: number;
+  processCount: number;
+  exePath: string;
+}
+
+export interface ClosedAppRecord {
+  exeName: string;
+  displayName: string;
+  exePath: string;
+}
+
+export interface ActiveBoostSession {
+  startedAt: string;
+  pausedWsearch: boolean;
+  closedApps: ClosedAppRecord[];
+  estimatedFreedMb: number;
+}
+
+export interface GamingBoostState {
+  isActive: boolean;
+  activeSession: ActiveBoostSession | null;
+  runningCandidates: GamingCandidateApp[];
+  wsearchRunning: boolean;
+  availableRamGb: number;
+  recoveredBoostNotice: string | null;
+}
+
+export interface StartupItem {
+  id: string;
+  name: string;
+  command: string;
+  scope: string;
+  scopeLabel: string;
+  enabled: boolean;
+  isProtected: boolean;
+  protectionNote: string | null;
+}
+
+export interface RollbackEntry {
+  id: string;
+  tweakId: string;
+  tweakName: string;
+  category: string;
+  appliedAt: string;
+  summary: string;
+}
+
+export interface RestorePointInfo {
+  sequenceNumber: number;
+  description: string;
+  creationTime: string;
+  restorePointType: string;
+}
+
+export interface SecurityCenterState {
+  journalPath: string;
+  entries: RollbackEntry[];
+  restorePoints: RestorePointInfo[];
+  recoveredBoostNotice: string | null;
+}
+
+export interface NetworkAdapterInfo {
+  interfaceIndex: number;
+  name: string;
+  description: string;
+  mediaType: string;
+  linkSpeedMbps: number;
+  isVirtualVpn: boolean;
+  wifiBand: string | null;
+  currentDns: string[];
+}
+
+export interface NetworkAuditState {
+  primaryAdapter: NetworkAdapterInfo | null;
+  adapters: NetworkAdapterInfo[];
+  activeVpnNames: string[];
+  ethernet100mbpsTrap: boolean;
+  wifi24ghzTrap: boolean;
+  throttlingDisabled: boolean;
+  hasThrottlingRollback: boolean;
+  hasDnsRollback: boolean;
+}
+
+export interface PingNodeResult {
+  label: string;
+  host: string;
+  region: string;
+  minMs: number;
+  avgMs: number;
+  maxMs: number;
+  jitterMs: number;
+  packetLossPercent: number;
+  reachable: boolean;
+}
+
+export interface DnsBenchmarkResult {
+  providerName: string;
+  primaryIp: string;
+  secondaryIp: string;
+  avgQueryMs: number | null;
+  reachable: boolean;
+  isCurrent: boolean;
+}
+
+export type BloatTier = "safeBloat" | "optionalApp" | "oemDetected";
+
+export interface BloatItem {
+  id: string;
+  packageName: string;
+  displayName: string;
+  tier: BloatTier;
+  category: string;
+  description: string;
+  safetyNote: string;
+  blockedReason: string | null;
+  installed: boolean;
+  wingetId: string | null;
+  oemGuidance: string | null;
+}
+
+export interface DebloatScanState {
+  safeItems: BloatItem[];
+  optionalItems: BloatItem[];
+  oemItems: BloatItem[];
+  antiReinstallEnabled: boolean;
+  hasAntiReinstallRollback: boolean;
+  onedriveFoldersRedirected: boolean;
+}
+
+export interface DebloatActionResult {
+  removed: string[];
+  failed: string[];
+  message: string;
+}
+
+export interface WingetUpgradeItem {
+  name: string;
+  id: string;
+  installedVersion: string;
+  availableVersion: string;
+  source: string;
+}
+
+export interface WingetUpgradeResult {
+  updatedIds: string[];
+  failedIds: string[];
+  outputSummary: string;
+}
+
+export interface CrashEventEntry {
+  timestamp: string;
+  category: string;
+  severity: "critical" | "warning" | "info";
+  source: string;
+  summary: string;
+  guidance: string;
+}
+
+export interface BrokenDeviceEntry {
+  name: string;
+  pnpClass: string;
+  errorCode: number;
+  errorDescription: string;
+  isManualDisable: boolean;
+}
+
+export interface CrashDoctorReport {
+  scannedAt: string;
+  stabilityStatus: string;
+  gpuTdrCount: number;
+  wheaCount: number;
+  kernelPowerCount: number;
+  appCrashCount: number;
+  events: CrashEventEntry[];
+  brokenDevices: BrokenDeviceEntry[];
+}
+
+export interface RepairCommandResult {
+  action: string;
+  success: boolean;
+  exitCode: number;
+  durationSecs: number;
+  summary: string;
+  outputLog: string;
+}
