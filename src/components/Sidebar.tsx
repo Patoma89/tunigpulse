@@ -1,5 +1,7 @@
 import {
   Activity,
+  ArrowDownToLine,
+  CircuitBoard,
   Cpu,
   Gamepad2,
   PackageX,
@@ -7,6 +9,7 @@ import {
   ShieldCheck,
   Sparkles,
   Stethoscope,
+  Thermometer,
   Trash2,
   Wifi,
 } from "lucide-react";
@@ -21,6 +24,7 @@ interface SidebarProps {
   isAdmin: boolean | null;
   skinId: SkinId;
   onChangeSkin: (id: SkinId) => void;
+  onOpenUpdates: () => void;
 }
 
 interface NavItem {
@@ -31,6 +35,8 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: "dashboard", label: "Resumen & Diagnóstico", icon: Activity },
+  { id: "hardware", label: "Mi Hardware", icon: CircuitBoard },
+  { id: "thermals", label: "Temperaturas", icon: Thermometer },
   { id: "cleaner", label: "Limpieza & Espacio", icon: Trash2 },
   { id: "tweaks", label: "Optimización Smart", icon: Sparkles },
   { id: "gaming", label: "Modo Juego & Inicio", icon: Gamepad2 },
@@ -48,13 +54,14 @@ export function Sidebar({
   isAdmin,
   skinId,
   onChangeSkin,
+  onOpenUpdates,
 }: SidebarProps) {
   const currentSkin = getSkinById(skinId);
 
   return (
-    <aside className="w-64 shrink-0 border-r border-white/8 tp-sidebar-bg flex flex-col justify-between p-4">
+    <aside className="w-64 shrink-0 h-screen overflow-y-auto border-r border-white/8 tp-sidebar-bg flex flex-col justify-between p-4">
       <div>
-        <div className="flex items-center gap-3 px-2 py-2.5 mb-6">
+        <div className="flex items-center gap-3 px-2 py-2 mb-4">
           <div className="w-9 h-9 rounded-xl tp-logo-grad flex items-center justify-center shadow-lg">
             <Cpu className="w-5 h-5 text-slate-950 stroke-[2.2]" />
           </div>
@@ -76,7 +83,7 @@ export function Sidebar({
               <button
                 key={item.id}
                 onClick={() => onSelectTab(item.id)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer ${
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium transition-all cursor-pointer ${
                   isActive
                     ? "bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shadow-sm"
                     : "text-zinc-400 hover:text-zinc-100 hover:bg-white/5 border border-transparent"
@@ -96,7 +103,7 @@ export function Sidebar({
         </nav>
       </div>
 
-      <div className="space-y-3">
+      <div className="space-y-2.5 pt-4">
         {/* Skin Switcher */}
         <div className="rounded-xl border border-white/8 bg-white/[0.02] p-3 space-y-2">
           <div className="flex items-center justify-between text-[11px]">
@@ -115,7 +122,7 @@ export function Sidebar({
                   onClick={() => onChangeSkin(s.id)}
                   title={s.name}
                   aria-label={`Skin ${s.name}`}
-                  className={`flex-1 h-6 rounded-lg border transition-all cursor-pointer flex items-center justify-center ${
+                  className={`flex-1 h-5 rounded-lg border transition-all cursor-pointer flex items-center justify-center ${
                     selected
                       ? "border-white scale-105 shadow-md"
                       : "border-white/10 opacity-75 hover:opacity-100"
@@ -131,8 +138,8 @@ export function Sidebar({
           </div>
         </div>
 
-        {/* Health & Status Box */}
-        <div className="rounded-xl border border-white/8 bg-white/[0.02] p-3.5 space-y-2">
+        {/* Health & Update Box */}
+        <div className="rounded-xl border border-white/8 bg-white/[0.02] p-3 space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="text-zinc-400">Salud del sistema</span>
             <span
@@ -163,7 +170,7 @@ export function Sidebar({
               style={{ width: `${healthScore ?? 0}%` }}
             />
           </div>
-          <div className="flex items-center justify-between text-[11px] text-zinc-500 pt-1">
+          <div className="flex items-center justify-between text-[11px] text-zinc-500 pt-0.5">
             <span>{chassisLabel}</span>
             <span className="flex items-center gap-1.5">
               {isAdmin !== null && (
@@ -177,9 +184,16 @@ export function Sidebar({
                   {isAdmin ? "Admin" : "Estándar"}
                 </span>
               )}
-              <span className="text-cyan-400/80">v1.0.0</span>
+              <span className="text-cyan-400/80">v1.1.0</span>
             </span>
           </div>
+          <button
+            onClick={onOpenUpdates}
+            className="w-full py-1.5 px-2.5 rounded-lg bg-white/5 hover:bg-cyan-500/15 text-zinc-300 hover:text-cyan-200 border border-white/8 hover:border-cyan-500/30 text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <ArrowDownToLine className="w-3.5 h-3.5 text-cyan-400" />
+            Buscar actualización
+          </button>
         </div>
       </div>
     </aside>

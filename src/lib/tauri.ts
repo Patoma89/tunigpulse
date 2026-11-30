@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AppUpdateInfo,
   CleanExecutionResult,
   CleanScanSummary,
   CrashDoctorReport,
@@ -17,6 +18,7 @@ import type {
   SpaceRadarResult,
   StartupItem,
   SystemAuditResponse,
+  ThermalSnapshot,
   TweakActionResult,
   TweakItem,
   WingetUpgradeItem,
@@ -215,4 +217,20 @@ export async function resetBaseline(): Promise<void> {
 
 export async function hideToTray(): Promise<void> {
   return invoke<void>("hide_to_tray");
+}
+
+export async function getThermalSnapshot(forceWmi = false): Promise<ThermalSnapshot> {
+  return invoke<ThermalSnapshot>("get_thermal_snapshot", { forceWmi });
+}
+
+export async function checkAppUpdate(): Promise<AppUpdateInfo> {
+  return invoke<AppUpdateInfo>("check_app_update");
+}
+
+export async function downloadAndLaunchUpdate(downloadUrl: string): Promise<string> {
+  return invoke<string>("download_and_launch_update", { downloadUrl });
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  return invoke<void>("open_external_url", { url });
 }

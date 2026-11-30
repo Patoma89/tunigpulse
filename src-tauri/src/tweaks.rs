@@ -777,7 +777,8 @@ pub fn set_tweak_state(
 mod tests {
     use super::*;
     use crate::models::{
-        CpuProfile, CpuVendor, OsProfile, PowerAndGamingConfig, RamProfile, SystemProfile,
+        CpuProfile, CpuVendor, MotherboardProfile, OsProfile, PowerAndGamingConfig, RamProfile,
+        SystemProfile,
     };
 
     fn sample_profile(arch: CpuArchClass, chassis: ChassisType) -> SystemProfile {
@@ -790,12 +791,26 @@ mod tests {
                 physical_cores: 8,
                 logical_cores: 16,
                 base_clock_mhz: 4200,
+                socket: "AM5".to_string(),
+                l2_cache_kb: 8192,
+                l3_cache_kb: 98304,
+                virtualization_enabled: Some(true),
                 amd_chipset_driver_ok: Some(true),
                 amd_3dvcache_service_running: Some(true),
+            },
+            motherboard: MotherboardProfile {
+                manufacturer: "MSI".to_string(),
+                product: "MAG B650".to_string(),
+                bios_vendor: "AMI".to_string(),
+                bios_version: "1.0".to_string(),
+                bios_date: "2025-01-01".to_string(),
+                secure_boot_enabled: Some(true),
+                tpm_present: Some(true),
             },
             ram: RamProfile {
                 total_gb: 32.0,
                 module_count: 2,
+                total_slots: 4,
                 memory_type: "DDR5".to_string(),
                 configured_speed_mhz: 6000,
                 rated_speed_mhz: 6000,
@@ -807,6 +822,7 @@ mod tests {
             gpus: vec![],
             disks: vec![],
             monitors: vec![],
+            audio_devices: vec![],
             power_and_gaming: PowerAndGamingConfig {
                 active_plan_guid: BALANCED_GUID.to_string(),
                 active_plan_name: "Equilibrado".to_string(),

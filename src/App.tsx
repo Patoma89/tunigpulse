@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
+  ArrowRight,
+  CircuitBoard,
   FileText,
   Minimize2,
   RefreshCw,
@@ -13,14 +15,16 @@ import { CleanerView } from "./components/CleanerView";
 import { DebloatView } from "./components/DebloatView";
 import { DiscordCardModal } from "./components/DiscordCardModal";
 import { GamingView } from "./components/GamingView";
-import { HardwareSpecsGrid } from "./components/HardwareSpecsGrid";
+import { HardwareProView } from "./components/HardwareProView";
 import { MaintenanceView } from "./components/MaintenanceView";
 import { NetworkView } from "./components/NetworkView";
 import { SecurityView } from "./components/SecurityView";
 import { Sidebar } from "./components/Sidebar";
 import { SupportReportModal } from "./components/SupportReportModal";
 import { TelemetryStrip } from "./components/TelemetryStrip";
+import { ThermalsView } from "./components/ThermalsView";
 import { TweaksView } from "./components/TweaksView";
+import { UpdateModal } from "./components/UpdateModal";
 import {
   fetchLiveTelemetry,
   fetchSystemAudit,
@@ -32,6 +36,8 @@ import type { LiveTelemetry, NavTabId, SystemAuditResponse } from "./types/syste
 
 const TAB_TITLES: Record<NavTabId, string> = {
   dashboard: "Diagnóstico y Salud del Sistema",
+  hardware: "Mi Hardware (Especificaciones Pro)",
+  thermals: "Temperaturas & Alertas en Vivo",
   cleaner: "Limpieza Segura & Radar de Espacio",
   tweaks: "Optimización Inteligente (Hardware-Aware)",
   gaming: "Modo Juego & Programas de Inicio",
@@ -52,6 +58,7 @@ export function App() {
   const [cpuHistory, setCpuHistory] = useState<number[]>([]);
   const [showDiscordCard, setShowDiscordCard] = useState(false);
   const [showSupportModal, setShowSupportModal] = useState(false);
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [skinId, setSkinId] = useState<SkinId>(() => getInitialSkin());
 
   useEffect(() => {
@@ -133,7 +140,7 @@ export function App() {
   const hasImprovement = scoreDelta > 0 || diskDelta >= 0.3 || startupDelta > 0;
 
   return (
-    <div className="min-h-screen flex tp-app-bg bg-tech-grid text-zinc-100">
+    <div className="h-screen overflow-hidden flex tp-app-bg bg-tech-grid text-zinc-100">
       <Sidebar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -142,9 +149,10 @@ export function App() {
         isAdmin={audit?.isAdmin ?? null}
         skinId={skinId}
         onChangeSkin={setSkinId}
+        onOpenUpdates={() => setShowUpdateModal(true)}
       />
 
-      <main className="flex-1 min-w-0 p-6 lg:p-8 overflow-y-auto space-y-6">
+      <main className="flex-1 min-w-0 h-screen overflow-y-auto p-6 lg:p-8 space-y-6">
         {audit && !audit.isAdmin && (
           <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2.5 text-amber-100">
@@ -253,12 +261,40 @@ export function App() {
                     findings={audit.findings}
                     healthScore={audit.healthScore}
                   />
-                  <HardwareSpecsGrid profile={audit.profile} />
+
+                  <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 text-xs">
+                      <div className="p-2 rounded-xl bg-cyan-500/15 border border-cyan-500/25">
+                        <CircuitBoard className="w-4 h-4 text-cyan-400" />
+                      </div>
+                      <div>
+                        <strong className="text-white block">
+                          ¿Querés ver Motherboard, BIOS, Slots de RAM, Caché L2/L3 y SMART completo?
+                        </strong>
+                        <span className="text-zinc-400">
+                          Movimos el detalle técnico completo a la pestaña dedicada Mi Hardware.
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setActiveTab("hardware")}
+                      className="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 text-xs font-semibold border border-cyan-500/30 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      Ir a Mi Hardware
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </>
               )
             )}
           </>
         )}
+
+        {activeTab === "hardware" && (
+          <HardwareProView profile={audit?.profile ?? null} />
+        )}
+
+        {activeTab === "thermals" && <ThermalsView />}
 
         {activeTab === "cleaner" && (
           <CleanerView onAfterCleanup={() => void loadAudit(true)} />
@@ -295,6 +331,9 @@ export function App() {
       )}
       {showSupportModal && (
         <SupportReportModal onClose={() => setShowSupportModal(false)} />
+      )}
+      {showUpdateModal && (
+        <UpdateModal onClose={() => setShowUpdateModal(false)} />
       )}
     </div>
   );

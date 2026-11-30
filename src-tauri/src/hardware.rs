@@ -1,6 +1,7 @@
 use crate::models::{
-    ChassisType, CpuArchClass, CpuProfile, CpuVendor, DiskInfo, GpuInfo, MinidumpInfo, MonitorInfo,
-    OsProfile, PowerAndGamingConfig, RamModuleInfo, RamProfile, SystemProfile,
+    AudioDeviceInfo, ChassisType, CpuArchClass, CpuProfile, CpuVendor, DiskInfo, GpuInfo,
+    MinidumpInfo, MonitorInfo, MotherboardProfile, OsProfile, PowerAndGamingConfig, RamModuleInfo,
+    RamProfile, SystemProfile,
 };
 use crate::powershell::run_powershell;
 use chrono::{DateTime, Local};
@@ -17,8 +18,19 @@ use winreg::RegKey;
 struct PsProbeOutput {
     cpu_name: Option<String>,
     cpu_base_mhz: Option<u32>,
+    cpu_socket: Option<String>,
+    cpu_l2_kb: Option<u32>,
+    cpu_l3_kb: Option<u32>,
+    cpu_virt_enabled: Option<bool>,
     physical_cores: Option<usize>,
     logical_cores: Option<usize>,
+    mb_manufacturer: Option<String>,
+    mb_product: Option<String>,
+    bios_vendor: Option<String>,
+    bios_version: Option<String>,
+    bios_date: Option<String>,
+    secure_boot_enabled: Option<bool>,
+    tpm_present: Option<bool>,
     chassis_types: Option<Vec<u16>>,
     has_battery: Option<bool>,
     ram_total_slots: Option<usize>,
@@ -26,11 +38,20 @@ struct PsProbeOutput {
     gpus: Option<Vec<PsGpu>>,
     disks: Option<Vec<PsDisk>>,
     monitors: Option<Vec<PsMonitor>>,
+    audio_devices: Option<Vec<PsAudioDevice>>,
     power_scheme_line: Option<String>,
     pagefile_names: Option<Vec<String>>,
     vbs_status: Option<u32>,
     amd_ppm_ok: Option<bool>,
     amd_3dvcache_running: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PsAudioDevice {
+    name: Option<String>,
+    manufacturer: Option<String>,
+    status: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -45,6 +66,7 @@ struct PsRamModule {
     memory_type: Option<u32>,
     device_locator: Option<String>,
     bank_label: Option<String>,
+    voltage_mv: Option<u32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -306,10 +328,33 @@ pub fn collect_system_profile() -> Result<SystemProfile, String> {
 $ErrorActionPreference = 'SilentlyContinue'
 
 $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+$baseboard = Get-CimInstance Win32_BaseBoard | Select-Object -First 1
+$bios = Get-CimInstance Win32_BIOS | Select-Object -First 1
 $enclosure = Get-CimInstance Win32_SystemEnclosure | Select-Object -First 1
 $battery = Get-CimInstance Win32_Battery | Select-Object -First 1
 $memArray = Get-CimInstance Win32_PhysicalMemoryArray | Select-Object -First 1
 $mems = @(Get-CimInstance Win32_PhysicalMemory)
+
+$secureBoot = $null
+try { $secureBoot = [bool](Confirm-SecureBootUEFI) } catch {}
+$tpmPresent = $null
+try {
+    $t = Get-Tpm -ErrorAction SilentlyContinue
+    if ($t) { $tpmPresent = [bool]$t.TpmPresent }
+} catch {}
+
+$biosDateStr = ""
+if ($bios -and $bios.ReleaseDate) {
+    try { $biosDateStr = ([DateTime]$bios.ReleaseDate).ToString("yyyy-MM-dd") } catch { $biosDateStr = "$($bios.ReleaseDate)" }
+}
+
+$audioDevices = @(Get-CimInstance Win32_SoundDevice | ForEach-Object {
+    [PSCustomObject]@{
+        name = if ($_.Name) { "$($_.Name)".Trim() } else { "Audio Device" }
+        manufacturer = if ($_.Manufacturer) { "$($_.Manufacturer)".Trim() } else { "Unknown" }
+        status = if ($_.Status) { "$($_.Status)".Trim() } else { "OK" }
+    }
+})
 
 $ramModules = @($mems | ForEach-Object {
     [PSCustomObject]@{
@@ -322,6 +367,7 @@ $ramModules = @($mems | ForEach-Object {
         memoryType = [uint32]$_.MemoryType
         deviceLocator = if ($_.DeviceLocator) { "$($_.DeviceLocator)".Trim() } else { "" }
         bankLabel = if ($_.BankLabel) { "$($_.BankLabel)".Trim() } else { "" }
+        voltageMv = if ($_.ConfiguredVoltage -and $_.ConfiguredVoltage -gt 0) { [uint32]$_.ConfiguredVoltage } else { $null }
     }
 })
 
@@ -544,8 +590,19 @@ if ($cpu.Name -match 'AMD|Ryzen') {
 $out = [PSCustomObject]@{
     cpuName = if ($cpu.Name) { "$($cpu.Name)".Trim() } else { "Unknown CPU" }
     cpuBaseMhz = if ($cpu.MaxClockSpeed) { [uint32]$cpu.MaxClockSpeed } else { 0 }
+    cpuSocket = if ($cpu.SocketDesignation) { "$($cpu.SocketDesignation)".Trim() } else { "N/D" }
+    cpuL2Kb = if ($cpu.L2CacheSize) { [uint32]$cpu.L2CacheSize } else { 0 }
+    cpuL3Kb = if ($cpu.L3CacheSize) { [uint32]$cpu.L3CacheSize } else { 0 }
+    cpuVirtEnabled = if ($null -ne $cpu.VirtualizationFirmwareEnabled) { [bool]$cpu.VirtualizationFirmwareEnabled } else { $null }
     physicalCores = if ($cpu.NumberOfCores) { [int]$cpu.NumberOfCores } else { 0 }
     logicalCores = if ($cpu.NumberOfLogicalProcessors) { [int]$cpu.NumberOfLogicalProcessors } else { 0 }
+    mbManufacturer = if ($baseboard -and $baseboard.Manufacturer) { "$($baseboard.Manufacturer)".Trim() } else { "Unknown" }
+    mbProduct = if ($baseboard -and $baseboard.Product) { "$($baseboard.Product)".Trim() } else { "Motherboard" }
+    biosVendor = if ($bios -and $bios.Manufacturer) { "$($bios.Manufacturer)".Trim() } else { "Unknown" }
+    biosVersion = if ($bios -and $bios.SMBIOSBIOSVersion) { "$($bios.SMBIOSBIOSVersion)".Trim() } else { "N/D" }
+    biosDate = $biosDateStr
+    secureBootEnabled = $secureBoot
+    tpmPresent = $tpmPresent
     chassisTypes = @($enclosure.ChassisTypes)
     hasBattery = ($null -ne $battery)
     ramTotalSlots = if ($memArray -and $memArray.MemoryDevices) { [int]$memArray.MemoryDevices } else { 0 }
@@ -553,6 +610,7 @@ $out = [PSCustomObject]@{
     gpus = $gpus
     disks = $disks
     monitors = $monitors
+    audioDevices = $audioDevices
     powerSchemeLine = $powerSchemeLine
     pagefileNames = $pagefiles
     vbsStatus = $vbsStatus
@@ -590,8 +648,22 @@ $out | ConvertTo-Json -Depth 6 -Compress
         physical_cores,
         logical_cores,
         base_clock_mhz: probe.cpu_base_mhz.unwrap_or(0),
+        socket: probe.cpu_socket.unwrap_or_else(|| "N/D".to_string()),
+        l2_cache_kb: probe.cpu_l2_kb.unwrap_or(0),
+        l3_cache_kb: probe.cpu_l3_kb.unwrap_or(0),
+        virtualization_enabled: probe.cpu_virt_enabled,
         amd_chipset_driver_ok: probe.amd_ppm_ok,
         amd_3dvcache_service_running: probe.amd_3dvcache_running,
+    };
+
+    let motherboard = MotherboardProfile {
+        manufacturer: probe.mb_manufacturer.unwrap_or_else(|| "Unknown".to_string()),
+        product: probe.mb_product.unwrap_or_else(|| "Motherboard".to_string()),
+        bios_vendor: probe.bios_vendor.unwrap_or_else(|| "Unknown".to_string()),
+        bios_version: probe.bios_version.unwrap_or_else(|| "N/D".to_string()),
+        bios_date: probe.bios_date.unwrap_or_default(),
+        secure_boot_enabled: probe.secure_boot_enabled,
+        tpm_present: probe.tpm_present,
     };
 
     // Chassis detection
@@ -632,6 +704,7 @@ $out | ConvertTo-Json -Depth 6 -Compress
             memory_type: decode_memory_type(m.smbios_type.unwrap_or(0), m.memory_type.unwrap_or(0)),
             device_locator: loc,
             bank_label: bank,
+            voltage_mv: m.voltage_mv,
         });
     }
 
@@ -688,6 +761,7 @@ $out | ConvertTo-Json -Depth 6 -Compress
     let ram = RamProfile {
         total_gb: total_ram_gb,
         module_count,
+        total_slots: total_slots.max(module_count),
         memory_type,
         configured_speed_mhz,
         rated_speed_mhz,
@@ -874,13 +948,26 @@ $out | ConvertTo-Json -Depth 6 -Compress
         minidumps: collect_minidumps(),
     };
 
+    let audio_devices: Vec<AudioDeviceInfo> = probe
+        .audio_devices
+        .unwrap_or_default()
+        .into_iter()
+        .map(|a| AudioDeviceInfo {
+            name: a.name.unwrap_or_else(|| "Audio Device".to_string()),
+            manufacturer: a.manufacturer.unwrap_or_else(|| "Unknown".to_string()),
+            status: a.status.unwrap_or_else(|| "OK".to_string()),
+        })
+        .collect();
+
     Ok(SystemProfile {
         scanned_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
         cpu,
+        motherboard,
         ram,
         gpus,
         disks,
         monitors,
+        audio_devices,
         power_and_gaming,
         os,
     })

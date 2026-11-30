@@ -16,8 +16,28 @@ export interface CpuProfile {
   physicalCores: number;
   logicalCores: number;
   baseClockMhz: number;
+  socket: string;
+  l2CacheKb: number;
+  l3CacheKb: number;
+  virtualizationEnabled: boolean | null;
   amdChipsetDriverOk: boolean | null;
   amd3dvcacheServiceRunning: boolean | null;
+}
+
+export interface MotherboardProfile {
+  manufacturer: string;
+  product: string;
+  biosVendor: string;
+  biosVersion: string;
+  biosDate: string;
+  secureBootEnabled: boolean | null;
+  tpmPresent: boolean | null;
+}
+
+export interface AudioDeviceInfo {
+  name: string;
+  manufacturer: string;
+  status: string;
 }
 
 export interface RamModuleInfo {
@@ -29,11 +49,13 @@ export interface RamModuleInfo {
   memoryType: string;
   deviceLocator: string;
   bankLabel: string;
+  voltageMv: number | null;
 }
 
 export interface RamProfile {
   totalGb: number;
   moduleCount: number;
+  totalSlots: number;
   memoryType: string;
   configuredSpeedMhz: number;
   ratedSpeedMhz: number;
@@ -109,10 +131,12 @@ export interface OsProfile {
 export interface SystemProfile {
   scannedAt: string;
   cpu: CpuProfile;
+  motherboard: MotherboardProfile;
   ram: RamProfile;
   gpus: GpuInfo[];
   disks: DiskInfo[];
   monitors: MonitorInfo[];
+  audioDevices: AudioDeviceInfo[];
   powerAndGaming: PowerAndGamingConfig;
   os: OsProfile;
 }
@@ -169,6 +193,8 @@ export interface LiveTelemetry {
 
 export type NavTabId =
   | "dashboard"
+  | "hardware"
+  | "thermals"
   | "cleaner"
   | "tweaks"
   | "gaming"
@@ -479,4 +505,44 @@ export interface RepairCommandResult {
   durationSecs: number;
   summary: string;
   outputLog: string;
+}
+
+export interface ThermalSensor {
+  id: string;
+  name: string;
+  category: string;
+  tempC: number;
+  source: string;
+  detail: string | null;
+}
+
+export interface GpuThermalDetails {
+  name: string;
+  tempC: number;
+  fanPercent: number | null;
+  powerW: number | null;
+  powerLimitW: number | null;
+  coreClockMhz: number | null;
+  memClockMhz: number | null;
+  gpuUtilPercent: number | null;
+  vramUsedMb: number | null;
+  vramTotalMb: number | null;
+}
+
+export interface ThermalSnapshot {
+  sampledAt: string;
+  sensors: ThermalSensor[];
+  gpuDetails: GpuThermalDetails | null;
+  hasDirectCpuSensor: boolean;
+  lhmDetected: boolean;
+}
+
+export interface AppUpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseUrl: string;
+  installerUrl: string | null;
+  releaseNotes: string;
+  publishedAt: string;
 }

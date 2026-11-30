@@ -510,8 +510,8 @@ mod tests {
     use super::*;
     use crate::hardware::classify_cpu;
     use crate::models::{
-        CpuProfile, CpuVendor, DiskInfo, GpuInfo, MonitorInfo, OsProfile, PowerAndGamingConfig,
-        RamModuleInfo, RamProfile, SystemProfile,
+        CpuProfile, CpuVendor, DiskInfo, GpuInfo, MonitorInfo, MotherboardProfile, OsProfile,
+        PowerAndGamingConfig, RamModuleInfo, RamProfile, SystemProfile,
     };
 
     fn base_profile() -> SystemProfile {
@@ -524,12 +524,26 @@ mod tests {
                 physical_cores: 8,
                 logical_cores: 16,
                 base_clock_mhz: 4700,
+                socket: "AM5".to_string(),
+                l2_cache_kb: 8192,
+                l3_cache_kb: 98304,
+                virtualization_enabled: Some(true),
                 amd_chipset_driver_ok: Some(true),
                 amd_3dvcache_service_running: Some(true),
+            },
+            motherboard: MotherboardProfile {
+                manufacturer: "ASUS".to_string(),
+                product: "ROG STRIX B650E-F".to_string(),
+                bios_vendor: "American Megatrends".to_string(),
+                bios_version: "3057".to_string(),
+                bios_date: "2025-10-01".to_string(),
+                secure_boot_enabled: Some(true),
+                tpm_present: Some(true),
             },
             ram: RamProfile {
                 total_gb: 32.0,
                 module_count: 2,
+                total_slots: 4,
                 memory_type: "DDR5".to_string(),
                 configured_speed_mhz: 6000,
                 rated_speed_mhz: 6000,
@@ -546,6 +560,7 @@ mod tests {
                         memory_type: "DDR5".to_string(),
                         device_locator: "DIMM_A2".to_string(),
                         bank_label: "BANK 1".to_string(),
+                        voltage_mv: Some(1350),
                     },
                     RamModuleInfo {
                         manufacturer: "G.Skill".to_string(),
@@ -556,6 +571,7 @@ mod tests {
                         memory_type: "DDR5".to_string(),
                         device_locator: "DIMM_B2".to_string(),
                         bank_label: "BANK 3".to_string(),
+                        voltage_mv: Some(1350),
                     },
                 ],
             },
@@ -590,6 +606,7 @@ mod tests {
                 current_hz: 240,
                 max_supported_hz: 240,
             }],
+            audio_devices: vec![],
             power_and_gaming: PowerAndGamingConfig {
                 active_plan_guid: "381b4222-f694-41f0-9685-ff5bb260df2e".to_string(),
                 active_plan_name: "Equilibrado".to_string(),

@@ -35,8 +35,32 @@ pub struct CpuProfile {
     pub physical_cores: usize,
     pub logical_cores: usize,
     pub base_clock_mhz: u32,
+    pub socket: String,
+    pub l2_cache_kb: u32,
+    pub l3_cache_kb: u32,
+    pub virtualization_enabled: Option<bool>,
     pub amd_chipset_driver_ok: Option<bool>,
     pub amd_3dvcache_service_running: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MotherboardProfile {
+    pub manufacturer: String,
+    pub product: String,
+    pub bios_vendor: String,
+    pub bios_version: String,
+    pub bios_date: String,
+    pub secure_boot_enabled: Option<bool>,
+    pub tpm_present: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDeviceInfo {
+    pub name: String,
+    pub manufacturer: String,
+    pub status: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,6 +74,7 @@ pub struct RamModuleInfo {
     pub memory_type: String,
     pub device_locator: String,
     pub bank_label: String,
+    pub voltage_mv: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +82,7 @@ pub struct RamModuleInfo {
 pub struct RamProfile {
     pub total_gb: f64,
     pub module_count: usize,
+    pub total_slots: usize,
     pub memory_type: String,
     pub configured_speed_mhz: u32,
     pub rated_speed_mhz: u32,
@@ -146,10 +172,12 @@ pub struct OsProfile {
 pub struct SystemProfile {
     pub scanned_at: String,
     pub cpu: CpuProfile,
+    pub motherboard: MotherboardProfile,
     pub ram: RamProfile,
     pub gpus: Vec<GpuInfo>,
     pub disks: Vec<DiskInfo>,
     pub monitors: Vec<MonitorInfo>,
+    pub audio_devices: Vec<AudioDeviceInfo>,
     pub power_and_gaming: PowerAndGamingConfig,
     pub os: OsProfile,
 }

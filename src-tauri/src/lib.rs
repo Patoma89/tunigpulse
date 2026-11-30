@@ -9,14 +9,17 @@ mod models;
 mod network;
 mod powershell;
 mod security;
+mod thermals;
 mod tweaks;
+mod updater;
 
 use commands::{
-    activate_gaming_boost, apply_dns_provider, apply_tweak, create_restore_point,
-    deactivate_gaming_boost, flush_dns_cache, generate_support_report, get_admin_status,
-    get_gaming_state, get_live_telemetry, get_network_audit, get_quick_radar_paths,
-    get_security_center_state, get_system_audit, get_tweaks, hide_to_tray, list_startup_items,
-    list_winget_upgrades, move_to_recycle_bin, open_display_settings, open_power_settings,
+    activate_gaming_boost, apply_dns_provider, apply_tweak, check_app_update,
+    create_restore_point, deactivate_gaming_boost, download_and_launch_update, flush_dns_cache,
+    generate_support_report, get_admin_status, get_gaming_state, get_live_telemetry,
+    get_network_audit, get_quick_radar_paths, get_security_center_state, get_system_audit,
+    get_thermal_snapshot, get_tweaks, hide_to_tray, list_startup_items, list_winget_upgrades,
+    move_to_recycle_bin, open_display_settings, open_external_url, open_power_settings,
     relaunch_as_admin, remove_bloat_packages, reset_baseline, reveal_in_explorer,
     revert_all_rollbacks, revert_rollback_entry, run_cleanup, run_dism_cleanup, run_dns_benchmark,
     run_ping_jitter_test, run_windows_repair, run_winget_upgrade, scan_cleaner, scan_crash_doctor,
@@ -123,6 +126,10 @@ pub fn run() {
             run_windows_repair,
             reset_baseline,
             hide_to_tray,
+            get_thermal_snapshot,
+            check_app_update,
+            download_and_launch_update,
+            open_external_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running TunigPulse application");
@@ -138,6 +145,7 @@ mod smoke_tests {
     use crate::maintenance::{is_running_as_admin, scan_crash_doctor};
     use crate::models::ChassisType;
     use crate::network::get_network_audit;
+    use crate::thermals::read_thermal_snapshot;
     use crate::tweaks::get_tweaks_list;
 
     #[test]
@@ -224,5 +232,22 @@ mod smoke_tests {
             report.broken_devices.len()
         );
         assert!(!report.stability_status.is_empty());
+    }
+
+    #[test]
+    #[ignore]
+    fn live_v110_probe_smoke() {
+        let profile = collect_system_profile().expect("v1.1.0 hardware probe ok");
+        let thermals = read_thermal_snapshot(true);
+        println!(
+            "Board: {} {} | BIOS: {} | Slots: {} | Audio: {} | Thermal sensors: {}",
+            profile.motherboard.manufacturer,
+            profile.motherboard.product,
+            profile.motherboard.bios_version,
+            profile.ram.total_slots,
+            profile.audio_devices.len(),
+            thermals.sensors.len()
+        );
+        assert!(!profile.motherboard.product.is_empty());
     }
 }

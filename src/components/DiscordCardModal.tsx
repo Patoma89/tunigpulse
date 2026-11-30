@@ -1,12 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Download, Share2, X } from "lucide-react";
-import { getSkinById, type SkinId } from "../lib/skins";
+import { getSkinById, SKINS, type SkinId } from "../lib/skins";
 import type { SystemAuditResponse } from "../types/system";
 
 interface DiscordCardModalProps {
   audit: SystemAuditResponse;
   skinId: SkinId;
   onClose: () => void;
+}
+
+function fitText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let end = text.length;
+  while (end > 3 && ctx.measureText(`${text.slice(0, end)}...`).width > maxWidth) {
+    end--;
+  }
+  return `${text.slice(0, end).trimEnd()}...`;
 }
 
 function drawFlexCard(
@@ -16,8 +29,8 @@ function drawFlexCard(
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
-  const W = 1200;
-  const H = 630;
+  const W = 1280;
+  const H = 760;
   canvas.width = W;
   canvas.height = H;
 
@@ -36,47 +49,71 @@ function drawFlexCard(
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle glow orbs
-  const glow1 = ctx.createRadialGradient(200, 120, 20, 200, 120, 380);
+  // Glow orbs
+  const glow1 = ctx.createRadialGradient(220, 120, 20, 220, 120, 440);
   glow1.addColorStop(0, theme.glow1);
   glow1.addColorStop(1, "rgba(0, 0, 0, 0)");
   ctx.fillStyle = glow1;
   ctx.fillRect(0, 0, W, H);
 
-  const glow2 = ctx.createRadialGradient(1020, 520, 20, 1020, 520, 380);
+  const glow2 = ctx.createRadialGradient(1080, 620, 20, 1080, 620, 440);
   glow2.addColorStop(0, theme.glow2);
   glow2.addColorStop(1, "rgba(0, 0, 0, 0)");
   ctx.fillStyle = glow2;
   ctx.fillRect(0, 0, W, H);
 
+  // Subtle background grid
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.025)";
+  ctx.lineWidth = 1;
+  for (let gx = 48; gx < W; gx += 48) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 24);
+    ctx.lineTo(gx, H - 24);
+    ctx.stroke();
+  }
+  for (let gy = 48; gy < H; gy += 48) {
+    ctx.beginPath();
+    ctx.moveTo(24, gy);
+    ctx.lineTo(W - 24, gy);
+    ctx.stroke();
+  }
+
   // Outer card frame
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.10)";
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.roundRect(24, 24, W - 48, H - 48, 28);
   ctx.stroke();
 
-  // Header
+  // Header left (strictly constrained to x=64..980)
   ctx.fillStyle = theme.brandColor;
-  ctx.font = "700 28px 'Segoe UI', sans-serif";
-  ctx.fillText("TUNIGPULSE", 64, 86);
+  ctx.font = "800 32px 'Segoe UI', sans-serif";
+  ctx.fillText("TUNIGPULSE", 64, 88);
+
+  // Version pill
+  ctx.fillStyle = "rgba(255,255,255,0.08)";
+  ctx.beginPath();
+  ctx.roundRect(272, 62, 74, 28, 14);
+  ctx.fill();
+  ctx.fillStyle = theme.brandColor;
+  ctx.font = "700 13px 'Segoe UI', sans-serif";
+  ctx.fillText("v1.1.0", 290, 81);
 
   ctx.fillStyle = "#94a3b8";
-  ctx.font = "500 18px 'Segoe UI', sans-serif";
-  ctx.fillText(
-    `HARDWARE SPEC CARD  ·  ${p.os.osVersion}  ·  ${p.os.chassis.toUpperCase()}`,
-    64,
-    118
-  );
+  ctx.font = "500 17px 'Segoe UI', sans-serif";
+  const subtitle = `${p.os.osVersion}  ·  ${
+    p.os.chassis === "laptop" ? "NOTEBOOK" : "DESKTOP"
+  }  ·  Plan ${p.powerAndGaming.activePlanName}`;
+  ctx.fillText(fitText(ctx, subtitle, 900), 64, 128);
 
-  // Score ring on top right
-  const cx = 1060;
-  const cy = 105;
-  const radius = 44;
+  // Score Ring on top right (cx=1150, cy=96, r=42)
+  const cx = 1150;
+  const cy = 92;
+  const radius = 40;
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.strokeStyle = "rgba(255,255,255,0.1)";
-  ctx.lineWidth = 9;
+  ctx.strokeStyle = "rgba(255,255,255,0.12)";
+  ctx.lineWidth = 8;
   ctx.stroke();
 
   const scorePct = Math.max(0, Math.min(1, audit.healthScore / 100));
@@ -88,58 +125,106 @@ function drawFlexCard(
       : audit.healthScore >= 65
       ? "#fbbf24"
       : "#fb7185";
-  ctx.lineWidth = 9;
+  ctx.lineWidth = 8;
   ctx.lineCap = "round";
   ctx.stroke();
 
   ctx.fillStyle = "#ffffff";
-  ctx.font = "700 28px 'Segoe UI', sans-serif";
+  ctx.font = "800 26px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(`${audit.healthScore}`, cx, cy + 10);
+  ctx.fillText(`${audit.healthScore}`, cx, cy + 9);
   ctx.fillStyle = "#94a3b8";
-  ctx.font = "600 13px 'Segoe UI', sans-serif";
-  ctx.fillText("HEALTH SCORE", cx, cy + 72);
+  ctx.font = "700 11px 'Segoe UI', sans-serif";
+  ctx.fillText("HEALTH SCORE", cx, cy + 62);
   ctx.textAlign = "left";
 
-  // Spec boxes
+  // Header separator
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(64, 170);
+  ctx.lineTo(W - 64, 170);
+  ctx.stroke();
+
+  // 6 Spec Cards (2 cols x 3 rows)
+  const totalStorageGb = p.disks.reduce((acc, d) => acc + d.totalGb, 0);
+  const totalFreeGb = p.disks.reduce((acc, d) => acc + d.freeGb, 0);
+
   const boxes = [
     {
       label: "PROCESADOR",
       value: p.cpu.name,
-      sub: `${p.cpu.physicalCores} Núcleos / ${p.cpu.logicalCores} Hilos · Plan ${p.powerAndGaming.activePlanName}`,
+      sub1: `${p.cpu.physicalCores} Núcleos / ${p.cpu.logicalCores} Hilos · Socket ${p.cpu.socket}`,
+      sub2: `L3: ${p.cpu.l3CacheKb >= 1024 ? `${(p.cpu.l3CacheKb / 1024).toFixed(0)} MB` : "N/D"} · Base ${p.cpu.baseClockMhz} MHz`,
       accent: theme.boxAccents[0],
     },
     {
       label: "PLACA DE VIDEO",
-      value: gpu ? gpu.name : "GPU Integrada",
-      sub: gpu
-        ? `${gpu.vramGb > 0 ? `${gpu.vramGb.toFixed(0)} GB VRAM` : "Shared"} · Driver ${gpu.driverVersion}`
+      value: gpu ? gpu.name : "Gráficos Integrados",
+      sub1: gpu
+        ? `${gpu.vramGb > 0 ? `${gpu.vramGb.toFixed(0)} GB VRAM` : "Memoria compartida"} · Driver ${gpu.driverVersion}`
         : "Sin GPU dedicada",
+      sub2: `ReBAR: ${
+        gpu?.rebarEnabled === null || gpu?.rebarEnabled === undefined
+          ? "N/D"
+          : gpu.rebarEnabled
+          ? "Activo"
+          : "Apagado"
+      } · HAGS: ${p.powerAndGaming.hagsEnabled ? "ON" : "OFF"}`,
       accent: theme.boxAccents[1],
+    },
+    {
+      label: "MOTHERBOARD & BIOS",
+      value: `${p.motherboard.manufacturer} ${p.motherboard.product}`,
+      sub1: `BIOS ${p.motherboard.biosVersion}${
+        p.motherboard.biosDate ? ` (${p.motherboard.biosDate})` : ""
+      }`,
+      sub2: `Secure Boot: ${
+        p.motherboard.secureBootEnabled ? "ON" : "OFF"
+      } · TPM 2.0: ${p.motherboard.tpmPresent ? "OK" : "N/D"}`,
+      accent: theme.boxAccents[2],
     },
     {
       label: "MEMORIA RAM",
       value: `${p.ram.totalGb.toFixed(0)} GB ${p.ram.memoryType} @ ${p.ram.configuredSpeedMhz} MT/s`,
-      sub: `${p.ram.channelMode} · ${p.ram.moduleCount} módulos instalados`,
-      accent: theme.boxAccents[2],
+      sub1: `${p.ram.channelMode} · ${p.ram.moduleCount} de ${p.ram.totalSlots} slots ocupados`,
+      sub2: p.ram.suspectedNoXmp
+        ? "Aviso: XMP/EXPO posiblemente desactivado"
+        : `Velocidad SPD nominal: ${p.ram.ratedSpeedMhz} MT/s`,
+      accent: theme.boxAccents[3],
     },
     {
-      label: "ALMACENAMIENTO & PANTALLA",
+      label: "ALMACENAMIENTO",
       value: primaryDisk
         ? `${primaryDisk.model} (${primaryDisk.totalGb.toFixed(0)} GB)`
         : "Almacenamiento",
-      sub: primaryMon
-        ? `${primaryMon.width}x${primaryMon.height} @ ${primaryMon.currentHz} Hz · SMART ${primaryDisk?.healthStatus ?? "OK"}`
+      sub1: `${p.disks.length} unidad(es) · ${totalFreeGb.toFixed(0)} / ${totalStorageGb.toFixed(0)} GB libres`,
+      sub2: `SMART: ${primaryDisk?.healthStatus ?? "OK"}${
+        primaryDisk?.temperatureC ? ` · Temp: ${primaryDisk.temperatureC}°C` : ""
+      }`,
+      accent: theme.boxAccents[0],
+    },
+    {
+      label: "MONITOR & GAMING",
+      value: primaryMon
+        ? `${primaryMon.friendlyName} (${primaryMon.width}x${primaryMon.height})`
         : "Monitor estándar",
-      accent: theme.boxAccents[3],
+      sub1: primaryMon
+        ? `Refresco: ${primaryMon.currentHz} Hz (Máx ${primaryMon.maxSupportedHz} Hz)`
+        : "Sin monitor detectado",
+      sub2: `Modo Juego: ${
+        p.powerAndGaming.gameModeEnabled ? "ON" : "OFF"
+      } · GameDVR: ${p.powerAndGaming.gameDvrBackgroundRecording ? "ON" : "OFF"}`,
+      accent: theme.boxAccents[1],
     },
   ];
 
-  const startY = 175;
-  const cardW = 524;
-  const cardH = 165;
+  const startY = 192;
+  const cardW = 564;
+  const cardH = 134;
   const gapX = 24;
-  const gapY = 22;
+  const gapY = 18;
+  const textMaxW = cardW - 44;
 
   boxes.forEach((b, idx) => {
     const col = idx % 2;
@@ -152,26 +237,42 @@ function drawFlexCard(
     ctx.roundRect(x, y, cardW, cardH, 18);
     ctx.fill();
 
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.09)";
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
+    // Accent bar on left edge
     ctx.fillStyle = b.accent;
-    ctx.font = "700 13px 'Segoe UI', sans-serif";
-    ctx.fillText(b.label, x + 22, y + 34);
+    ctx.beginPath();
+    ctx.roundRect(x + 12, y + 20, 4, cardH - 40, 2);
+    ctx.fill();
+
+    ctx.fillStyle = b.accent;
+    ctx.font = "700 12px 'Segoe UI', sans-serif";
+    ctx.fillText(b.label, x + 28, y + 32);
 
     ctx.fillStyle = "#f8fafc";
-    ctx.font = "700 22px 'Segoe UI', sans-serif";
-    const clipped = b.value.length > 36 ? b.value.slice(0, 34) + "..." : b.value;
-    ctx.fillText(clipped, x + 22, y + 78);
+    ctx.font = "700 20px 'Segoe UI', sans-serif";
+    ctx.fillText(fitText(ctx, b.value, textMaxW - 8), x + 28, y + 66);
+
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "500 14px 'Segoe UI', sans-serif";
+    ctx.fillText(fitText(ctx, b.sub1, textMaxW - 8), x + 28, y + 96);
 
     ctx.fillStyle = "#94a3b8";
-    ctx.font = "500 16px 'Segoe UI', sans-serif";
-    const subClipped = b.sub.length > 52 ? b.sub.slice(0, 50) + "..." : b.sub;
-    ctx.fillText(subClipped, x + 22, y + 122);
+    ctx.font = "500 13px 'Segoe UI', sans-serif";
+    ctx.fillText(fitText(ctx, b.sub2, textMaxW - 8), x + 28, y + 118);
   });
 
-  // Footer + Baseline improvement delta
+  // Footer divider
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(64, 654);
+  ctx.lineTo(W - 64, 654);
+  ctx.stroke();
+
+  // Baseline delta
   const currentCFree = primaryDisk?.freeGb ?? 0;
   const scoreDelta = audit.baseline
     ? audit.healthScore - audit.baseline.initialHealthScore
@@ -185,17 +286,27 @@ function drawFlexCard(
     if (scoreDelta > 0) parts.push(`+${scoreDelta} SCORE`);
     if (diskDelta >= 0.5) parts.push(`+${diskDelta} GB EN C:`);
     ctx.fillStyle = "#34d399";
-    ctx.font = "700 15px 'Segoe UI', sans-serif";
-    ctx.fillText(`MEJORA CON TUNIGPULSE: ${parts.join("  ·  ")}`, 64, 548);
+    ctx.font = "700 14px 'Segoe UI', sans-serif";
+    ctx.fillText(`MEJORA CON TUNIGPULSE: ${parts.join("  ·  ")}`, 64, 684);
   }
 
   ctx.fillStyle = "#64748b";
-  ctx.font = "500 15px 'Segoe UI', sans-serif";
+  ctx.font = "500 14px 'Segoe UI', sans-serif";
   ctx.fillText(
-    `Generado con TunigPulse v1.0.0 · ${p.scannedAt} · Listo para compartir en Discord`,
+    fitText(
+      ctx,
+      `Generado con TunigPulse v1.1.0 · por Patoma89 · ${p.scannedAt}`,
+      820
+    ),
     64,
-    578
+    712
   );
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = theme.brandColor;
+  ctx.font = "600 14px 'Segoe UI', sans-serif";
+  ctx.fillText("patoma89.github.io/tunigpulse", W - 64, 712);
+  ctx.textAlign = "left";
 }
 
 export function DiscordCardModal({
@@ -204,15 +315,16 @@ export function DiscordCardModal({
   onClose,
 }: DiscordCardModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [previewSkin, setPreviewSkin] = useState<SkinId>(skinId);
   const [copiedPng, setCopiedPng] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (canvasRef.current) {
-      drawFlexCard(canvasRef.current, audit, skinId);
+      drawFlexCard(canvasRef.current, audit, previewSkin);
     }
-  }, [audit, skinId]);
+  }, [audit, previewSkin]);
 
   const handleCopyPng = async () => {
     setErrorMsg(null);
@@ -251,6 +363,7 @@ export function DiscordCardModal({
     const text = [
       `**TunigPulse Spec Card** (Score: **${audit.healthScore}/100**)`,
       `• **CPU:** ${p.cpu.name} (${p.cpu.physicalCores}C/${p.cpu.logicalCores}T)`,
+      `• **Motherboard:** ${p.motherboard.manufacturer} ${p.motherboard.product} (BIOS ${p.motherboard.biosVersion})`,
       `• **GPU:** ${gpu ? `${gpu.name} (${gpu.vramGb.toFixed(0)} GB VRAM)` : "Integrada"}`,
       `• **RAM:** ${p.ram.totalGb.toFixed(0)} GB ${p.ram.memoryType} @ ${p.ram.configuredSpeedMhz} MT/s (${p.ram.channelMode})`,
       `• **Monitor:** ${mon ? `${mon.width}x${mon.height} @ ${mon.currentHz}Hz` : "N/D"}`,
@@ -264,19 +377,39 @@ export function DiscordCardModal({
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="glass-panel rounded-2xl max-w-4xl w-full p-5 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Share2 className="w-5 h-5 text-cyan-400" />
             <h2 className="text-base font-bold text-white">
-              Tarjeta de Specs para Discord
+              Tarjeta de Specs para Discord (1280×760)
             </h2>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 bg-white/5 px-2.5 py-1 rounded-full border border-white/10">
+              {SKINS.map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => setPreviewSkin(s.id)}
+                  title={`Preview ${s.name}`}
+                  className={`w-4 h-4 rounded-full border cursor-pointer transition-transform ${
+                    previewSkin === s.id
+                      ? "border-white scale-115"
+                      : "border-white/20 opacity-70 hover:opacity-100"
+                  }`}
+                  style={{
+                    background: `linear-gradient(135deg, ${s.swatchPrimary}, ${s.swatchSecondary})`,
+                  }}
+                />
+              ))}
+            </div>
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="rounded-xl overflow-hidden border border-white/10 bg-[#080b12]">

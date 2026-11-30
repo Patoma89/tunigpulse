@@ -12,7 +12,9 @@ use crate::models::{ChassisType, LiveTelemetry, SystemAuditResponse, TopProcessI
 use crate::network::{self, DnsBenchmarkResult, NetworkAuditState, PingNodeResult};
 use crate::powershell::run_powershell;
 use crate::security::{self, SecurityCenterState};
+use crate::thermals::{self, ThermalSnapshot};
 use crate::tweaks::{self, TweakActionResult, TweakItem};
+use crate::updater::{self, AppUpdateInfo};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::sync::Mutex;
@@ -29,6 +31,7 @@ pub struct AppState {
     pub cached_audit: Mutex<Option<SystemAuditResponse>>,
     pub last_gpu_poll: Mutex<(Instant, Option<(i32, u32)>)>,
     pub recovered_boost_notice: Mutex<Option<String>>,
+    pub last_wmi_thermal_poll: Mutex<(Instant, Option<ThermalSnapshot>)>,
     pub is_admin: bool,
 }
 
@@ -49,6 +52,10 @@ impl AppState {
                 None,
             )),
             recovered_boost_notice: Mutex::new(recovered_notice),
+            last_wmi_thermal_poll: Mutex::new((
+                Instant::now() - Duration::from_secs(30),
+                None,
+            )),
             is_admin,
         }
     }
@@ -658,4 +665,65 @@ pub fn hide_to_tray(window: tauri::Window) -> Result<(), String> {
     window
         .hide()
         .map_err(|e| format!("No se pudo ocultar la ventana a la bandeja: {}", e))
+}
+
+#[tauri::command]
+pub async fn get_thermal_snapshot(
+    force_wmi: bool,
+    state: State<'_, AppState>,
+) -> Result<ThermalSnapshot, String> {
+    let need_wmi = force_wmi
+        || state
+            .last_wmi_thermal_poll
+            .lock()
+            .map(|g| g.0.elapsed() >= Duration::from_secs(6) || g.1.is_none())
+            .unwrap_or(true);
+
+    let snap = tokio::task::spawn_blocking(move || thermals::read_thermal_snapshot(need_wmi))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?;
+
+    if need_wmi {
+        if let Ok(mut guard) = state.last_wmi_thermal_poll.lock() {
+            *guard = (Instant::now(), Some(snap.clone()));
+        }
+        return Ok(snap);
+    }
+
+    // Merge fresh GPU/system sensors with cached WMI/SMART sensors so SSD/ACPI temps stay visible on fast ticks
+    let mut merged = snap.clone();
+    if let Ok(guard) = state.last_wmi_thermal_poll.lock() {
+        if let Some(cached) = &guard.1 {
+            let mut existing_ids: std::collections::HashSet<String> =
+                merged.sensors.iter().map(|s| s.id.clone()).collect();
+            for s in &cached.sensors {
+                if s.source != "NVIDIA NVML" && existing_ids.insert(s.id.clone()) {
+                    merged.sensors.push(s.clone());
+                }
+            }
+            merged.has_direct_cpu_sensor =
+                merged.has_direct_cpu_sensor || cached.has_direct_cpu_sensor;
+            merged.lhm_detected = merged.lhm_detected || cached.lhm_detected;
+        }
+    }
+    Ok(merged)
+}
+
+#[tauri::command]
+pub async fn check_app_update() -> Result<AppUpdateInfo, String> {
+    tokio::task::spawn_blocking(updater::check_app_update)
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+pub async fn download_and_launch_update(download_url: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || updater::download_and_launch_update(&download_url))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    updater::open_external_url(&url)
 }
