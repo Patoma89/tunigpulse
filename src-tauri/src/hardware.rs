@@ -76,7 +76,7 @@ struct PsGpu {
     vram_bytes: Option<u64>,
     driver_version: Option<String>,
     driver_date: Option<String>,
-    rebar_enabled: Option<bool>,
+    pnp_device_id: Option<String>,
     pcie_link_info: Option<String>,
 }
 
@@ -184,33 +184,306 @@ fn decode_memory_type(smbios: u32, legacy: u32) -> String {
     }
 }
 
-fn extract_channel_token(locator: &str, bank: &str) -> Option<String> {
+pub fn extract_channel_token(locator: &str, bank: &str) -> Option<String> {
     let combined = format!("{} {}", locator, bank).to_uppercase();
-    // Look for standard patterns: A1/A2/B1/B2 or ChannelA / ChannelB / CH_A / CH_B
-    for token in combined.split(|c: char| !c.is_ascii_alphanumeric()) {
-        if token.is_empty() {
-            continue;
-        }
-        if token.starts_with("DIMM") && token.len() >= 6 {
-            let suffix = &token[4..];
-            if suffix.starts_with('A') || suffix.starts_with('B') || suffix.starts_with('C') || suffix.starts_with('D') {
-                return Some(suffix[0..1].to_string());
-            }
-        }
-        if token.len() == 2 {
-            let bytes = token.as_bytes();
-            if (b'A'..=b'D').contains(&bytes[0]) && (b'0'..=b'4').contains(&bytes[1]) {
-                return Some(char::from(bytes[0]).to_string());
-            }
-        }
-        if token.starts_with("CHANNEL") && token.len() >= 8 {
-            return Some(token[7..8].to_string());
-        }
-        if token.starts_with("CHA") || token.starts_with("CHB") {
-            return Some(token[2..3].to_string());
+    let tokens: Vec<&str> = combined
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+
+    // Detect Memory Controller ID (e.g. Controller0 / Controller1 / MC0 / MC1)
+    let mut mc: Option<String> = None;
+    for win in tokens.windows(2) {
+        if (win[0] == "CONTROLLER" || win[0] == "MC")
+            && win[1].len() == 1
+            && matches!(win[1].as_bytes()[0], b'0'..=b'3')
+        {
+            mc = Some(format!("MC{}", win[1]));
+            break;
         }
     }
-    None
+    if mc.is_none() {
+        for token in &tokens {
+            if let Some(rest) = token.strip_prefix("CONTROLLER") {
+                if rest.len() == 1 && matches!(rest.as_bytes()[0], b'0'..=b'3') {
+                    mc = Some(format!("MC{}", rest));
+                    break;
+                }
+            }
+            if let Some(rest) = token.strip_prefix("MC") {
+                if rest.len() == 1 && matches!(rest.as_bytes()[0], b'0'..=b'3') {
+                    mc = Some(format!("MC{}", rest));
+                    break;
+                }
+            }
+        }
+    }
+
+    // Detect Channel token
+    let mut ch: Option<String> = None;
+    for win in tokens.windows(2) {
+        if (win[0] == "CHANNEL" || win[0] == "CH") && win[1].len() == 1 {
+            let b = win[1].as_bytes()[0];
+            if matches!(b, b'A'..=b'D' | b'0'..=b'1') {
+                ch = Some(win[1].to_string());
+                break;
+            }
+        }
+    }
+    if ch.is_none() {
+        for token in &tokens {
+            if token.starts_with("CHANNEL") && token.len() >= 8 {
+                ch = Some(token[7..8].to_string());
+                break;
+            }
+            if (token.starts_with("CHA") || token.starts_with("CHB")) && token.len() >= 3 {
+                ch = Some(token[2..3].to_string());
+                break;
+            }
+            if token.starts_with("DIMM") && token.len() >= 6 {
+                let bytes = token.as_bytes();
+                if (b'A'..=b'D').contains(&bytes[4]) && bytes[5].is_ascii_digit() {
+                    ch = Some(char::from(bytes[4]).to_string());
+                    break;
+                }
+            }
+            if token.len() == 2 {
+                let bytes = token.as_bytes();
+                // Match A1/A2/B1/B2 only (avoid C0 Controller / D0/D1 DIMM false positives)
+                if matches!(bytes[0], b'A' | b'B') && (b'0'..=b'4').contains(&bytes[1]) {
+                    ch = Some(char::from(bytes[0]).to_string());
+                    break;
+                }
+            }
+        }
+    }
+
+    match (mc, ch) {
+        (Some(m), Some(c)) => Some(format!("{}:{}", m, c)),
+        (Some(m), None) => Some(m),
+        (None, Some(c)) => Some(c),
+        (None, None) => None,
+    }
+}
+
+pub fn detect_suspected_no_xmp(
+    chassis: ChassisType,
+    memory_type: &str,
+    configured_mhz: u32,
+    rated_mhz: u32,
+    modules: &[RamModuleInfo],
+) -> bool {
+    if configured_mhz == 0 {
+        return false;
+    }
+    if rated_mhz > configured_mhz + 100 {
+        return true;
+    }
+
+    let part_numbers: Vec<String> = modules
+        .iter()
+        .map(|m| m.part_number.trim().to_uppercase())
+        .collect();
+
+    let speed_str = configured_mhz.to_string();
+    let has_native_part_match = part_numbers
+        .iter()
+        .any(|p| !p.is_empty() && p != "UNKNOWN" && p.contains(&speed_str));
+
+    if has_native_part_match {
+        return false;
+    }
+
+    if chassis == ChassisType::Desktop {
+        if memory_type == "DDR4" {
+            if configured_mhz <= 2133 {
+                return true;
+            }
+            if configured_mhz == 2400 {
+                let xmp_hints = ["3000", "3200", "3600", "4000", "32C", "36C"];
+                return part_numbers.iter().any(|p| {
+                    p.is_empty() || p == "UNKNOWN" || xmp_hints.iter().any(|h| p.contains(h))
+                });
+            }
+        } else if memory_type == "DDR5" && configured_mhz <= 4800 {
+            return true;
+        }
+    }
+
+    false
+}
+
+pub fn classify_rebar_from_bar_mb(max_bar_mb: Option<u64>) -> Option<bool> {
+    match max_bar_mb {
+        Some(mb) if mb >= 512 => Some(true),
+        Some(mb) if mb > 0 && mb <= 256 => Some(false),
+        _ => None,
+    }
+}
+
+/// Queries the largest PCIe memory BAR (32-bit `ResType_Mem` or 64-bit `ResType_MemLarge`)
+/// assigned to a PCI GPU via `cfgmgr32.dll`. WMI `Win32_DeviceMemoryAddress` omits
+/// `ResType_MemLarge` (>4 GB BARs), which caused ReBAR on 8GB/12GB/16GB GPUs to appear disabled.
+pub fn query_pci_max_bar_mb(pnp_device_id: &str) -> Option<u64> {
+    use std::ffi::c_void;
+    use std::iter::once;
+
+    #[link(name = "cfgmgr32")]
+    extern "system" {
+        fn CM_Locate_DevNodeW(pdn_dev_inst: *mut u32, p_device_id: *const u16, ul_flags: u32) -> u32;
+        fn CM_Get_First_Log_Conf(plc_log_conf: *mut *mut c_void, dn_dev_inst: u32, ul_flags: u32) -> u32;
+        fn CM_Free_Log_Conf_Handle(lc_log_conf: *mut c_void) -> u32;
+        fn CM_Get_Next_Res_Des(
+            prd_res_des: *mut *mut c_void,
+            rd_res_des: *mut c_void,
+            for_resource: u32,
+            p_resource_id: *mut u32,
+            ul_flags: u32,
+        ) -> u32;
+        fn CM_Free_Res_Des_Handle(rd_res_des: *mut c_void) -> u32;
+        fn CM_Get_Res_Des_Data_Size(pul_size: *mut u32, rd_res_des: *mut c_void, ul_flags: u32) -> u32;
+        fn CM_Get_Res_Des_Data(rd_res_des: *mut c_void, buffer: *mut u8, buffer_len: u32, ul_flags: u32) -> u32;
+    }
+
+    const CR_SUCCESS: u32 = 0;
+    const ALLOC_LOG_CONF: u32 = 0x0000_0002;
+    const RES_TYPE_ALL: u32 = 0;
+    const RES_TYPE_MEM: u32 = 1;
+    const RES_TYPE_MEM_LARGE: u32 = 7;
+
+    let trimmed = pnp_device_id.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let wide: Vec<u16> = trimmed.encode_utf16().chain(once(0)).collect();
+
+    unsafe {
+        let mut dev_inst: u32 = 0;
+        if CM_Locate_DevNodeW(&mut dev_inst, wide.as_ptr(), 0) != CR_SUCCESS {
+            return None;
+        }
+        let mut log_conf: *mut c_void = std::ptr::null_mut();
+        if CM_Get_First_Log_Conf(&mut log_conf, dev_inst, ALLOC_LOG_CONF) != CR_SUCCESS
+            || log_conf.is_null()
+        {
+            return None;
+        }
+
+        let mut max_bar_mb: u64 = 0;
+        let mut cur = log_conf;
+        let mut is_first = true;
+
+        loop {
+            let mut next: *mut c_void = std::ptr::null_mut();
+            let mut res_type: u32 = 0;
+            let rc = CM_Get_Next_Res_Des(&mut next, cur, RES_TYPE_ALL, &mut res_type, 0);
+            if !is_first {
+                CM_Free_Res_Des_Handle(cur);
+            }
+            is_first = false;
+            if rc != CR_SUCCESS || next.is_null() {
+                break;
+            }
+            cur = next;
+
+            if res_type == RES_TYPE_MEM || res_type == RES_TYPE_MEM_LARGE {
+                let mut sz: u32 = 0;
+                if CM_Get_Res_Des_Data_Size(&mut sz, cur, 0) == CR_SUCCESS && sz >= 24 {
+                    let mut buf = vec![0u8; sz as usize];
+                    if CM_Get_Res_Des_Data(cur, buf.as_mut_ptr(), sz, 0) == CR_SUCCESS {
+                        let base = u64::from_le_bytes(buf[8..16].try_into().ok()?);
+                        let end = u64::from_le_bytes(buf[16..24].try_into().ok()?);
+                        let mb = end.saturating_sub(base).saturating_add(1) / (1024 * 1024);
+                        if mb > max_bar_mb {
+                            max_bar_mb = mb;
+                        }
+                    }
+                }
+            }
+        }
+
+        CM_Free_Log_Conf_Handle(log_conf);
+        if max_bar_mb > 0 {
+            Some(max_bar_mb)
+        } else {
+            None
+        }
+    }
+}
+
+pub fn format_nvidia_wddm_version(gpu_name: &str, raw_version: &str) -> String {
+    let lower = gpu_name.to_lowercase();
+    if !(lower.contains("nvidia")
+        || lower.contains("geforce")
+        || lower.contains("quadro")
+        || lower.contains("rtx"))
+    {
+        return raw_version.to_string();
+    }
+
+    let parts: Vec<&str> = raw_version.trim().split('.').collect();
+    if parts.len() == 4
+        && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+    {
+        let combined = format!("{}{:0>4}", parts[2], parts[3]);
+        if combined.len() >= 5 && combined.chars().all(|c| c.is_ascii_digit()) {
+            let tail = &combined[combined.len() - 5..];
+            return format!("{}.{}", &tail[..3], &tail[3..]);
+        }
+    }
+
+    raw_version.to_string()
+}
+
+pub fn analyze_ram_channels(modules: &[RamModuleInfo], total_slots: usize) -> (String, bool) {
+    if modules.is_empty() {
+        return ("Unknown".to_string(), false);
+    }
+    if modules.len() == 1 {
+        return ("Single-Channel".to_string(), false);
+    }
+
+    let channels: Vec<Option<String>> = modules
+        .iter()
+        .map(|m| extract_channel_token(&m.device_locator, &m.bank_label))
+        .collect();
+
+    let suspected_wrong_slots = if modules.len() == 2 && total_slots >= 4 {
+        let same_locator = modules[0].device_locator.trim().eq_ignore_ascii_case(modules[1].device_locator.trim());
+        match (&channels[0], &channels[1]) {
+            // Identical DeviceLocator ("DIMM 1" + "DIMM 1") means per-channel numbering, which is Dual-Channel
+            (Some(c0), Some(c1)) if !same_locator && c0 == c1 => true,
+            _ => false,
+        }
+    } else {
+        false
+    };
+
+    let unique_channels: std::collections::HashSet<&str> = channels
+        .iter()
+        .filter_map(|c| c.as_deref())
+        .collect();
+
+    let channel_mode = if suspected_wrong_slots {
+        "Single-Channel".to_string()
+    } else if modules.len() >= 4 && unique_channels.len() >= 4 {
+        "Quad-Channel".to_string()
+    } else {
+        "Dual-Channel".to_string()
+    };
+
+    (channel_mode, suspected_wrong_slots)
+}
+
+pub fn is_gamedvr_background_recording_active(
+    allow_policy: Option<u32>,
+    app_capture_enabled: Option<u32>,
+    historical_capture_enabled: Option<u32>,
+) -> bool {
+    if allow_policy == Some(0) {
+        return false;
+    }
+    app_capture_enabled == Some(1) || historical_capture_enabled == Some(1)
 }
 
 fn parse_power_scheme(line: &str) -> (String, String, String) {
@@ -270,30 +543,11 @@ fn read_registry_u32(root: winreg::HKEY, subkey: &str, value_name: &str) -> Opti
     key.get_value::<u32, _>(value_name).ok()
 }
 
-fn count_startup_entries() -> usize {
-    let mut count = 0usize;
-    let run_paths = [
-        (HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run"),
-        (HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Run"),
-        (HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"),
-    ];
-    for (root, path) in run_paths {
-        if let Ok(key) = RegKey::predef(root).open_subkey(path) {
-            count += key.enum_values().filter_map(Result::ok).count();
-        }
-    }
-    if let Ok(appdata) = std::env::var("APPDATA") {
-        let startup_dir = Path::new(&appdata).join(r"Microsoft\Windows\Start Menu\Programs\Startup");
-        if let Ok(entries) = fs::read_dir(startup_dir) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_lowercase();
-                if name != "desktop.ini" {
-                    count += 1;
-                }
-            }
-        }
-    }
-    count
+fn count_enabled_startup_entries() -> usize {
+    crate::gaming::list_startup_items()
+        .into_iter()
+        .filter(|item| item.enabled)
+        .count()
 }
 
 fn collect_minidumps() -> Vec<MinidumpInfo> {
@@ -395,24 +649,11 @@ $gpus = @(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -and $_
         try { $drvDate = ([DateTime]$_.DriverDate).ToString("yyyy-MM-dd") } catch { $drvDate = "$($_.DriverDate)" }
     }
 
-    $rebar = $null
     $pcieInfo = $null
     if ($pnpId -and $pnpId -like 'PCI\*') {
         try {
             $res = Get-PnpDeviceProperty -InstanceId $pnpId -KeyName 'DEVPKEY_Device_LocationInfo' -ErrorAction SilentlyContinue
             if ($res -and $res.Data) { $pcieInfo = "$($res.Data)" }
-            $memRes = Get-CimInstance Win32_DeviceMemoryAddress -ErrorAction SilentlyContinue
-            # ReBAR check via large BAR (>256MB) assigned to this PCI GPU
-            $assoc = Get-CimAssociatedInstance -InputObject (Get-CimInstance Win32_PnPEntity -Filter "DeviceID='$($pnpId.Replace('\','\\'))'" -ErrorAction SilentlyContinue) -ResultClassName Win32_DeviceMemoryAddress -ErrorAction SilentlyContinue
-            if ($assoc) {
-                $maxBarMb = 0
-                foreach ($a in $assoc) {
-                    $sz = ([uint64]$a.EndingAddress - [uint64]$a.StartingAddress) / 1MB
-                    if ($sz -gt $maxBarMb) { $maxBarMb = $sz }
-                }
-                if ($maxBarMb -ge 1024) { $rebar = $true }
-                elseif ($maxBarMb -gt 0 -and $maxBarMb -le 512) { $rebar = $false }
-            }
         } catch {}
     }
 
@@ -421,7 +662,7 @@ $gpus = @(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -and $_
         vramBytes = $vram
         driverVersion = if ($_.DriverVersion) { "$($_.DriverVersion)" } else { "Unknown" }
         driverDate = $drvDate
-        rebarEnabled = $rebar
+        pnpDeviceId = $pnpId
         pcieLinkInfo = $pcieInfo
     }
 })
@@ -685,16 +926,12 @@ $out | ConvertTo-Json -Depth 6 -Compress
     let raw_modules = probe.ram_modules.unwrap_or_default();
     let mut modules: Vec<RamModuleInfo> = Vec::with_capacity(raw_modules.len());
     let mut total_ram_bytes = 0u64;
-    let mut channels_seen: Vec<String> = Vec::new();
 
     for m in raw_modules {
         let cap_bytes = m.capacity_bytes.unwrap_or(0);
         total_ram_bytes += cap_bytes;
         let loc = m.device_locator.unwrap_or_default();
         let bank = m.bank_label.unwrap_or_default();
-        if let Some(ch) = extract_channel_token(&loc, &bank) {
-            channels_seen.push(ch);
-        }
         modules.push(RamModuleInfo {
             manufacturer: m.manufacturer.unwrap_or_else(|| "Unknown".to_string()),
             part_number: m.part_number.unwrap_or_else(|| "Unknown".to_string()),
@@ -732,31 +969,15 @@ $out | ConvertTo-Json -Depth 6 -Compress
         .unwrap_or(0);
 
     let total_slots = probe.ram_total_slots.unwrap_or(0);
-    let unique_channels: std::collections::HashSet<&String> = channels_seen.iter().collect();
-    let suspected_wrong_slots = module_count == 2
-        && total_slots >= 4
-        && channels_seen.len() == 2
-        && unique_channels.len() == 1;
+    let (channel_mode, suspected_wrong_slots) = analyze_ram_channels(&modules, total_slots);
 
-    let channel_mode = if module_count == 0 {
-        "Unknown".to_string()
-    } else if module_count == 1 || suspected_wrong_slots {
-        "Single-Channel".to_string()
-    } else if module_count >= 4 && unique_channels.len() >= 4 {
-        "Quad-Channel".to_string()
-    } else {
-        "Dual-Channel".to_string()
-    };
-
-    let suspected_no_xmp = if configured_speed_mhz == 0 {
-        false
-    } else if rated_speed_mhz > configured_speed_mhz + 100 {
-        true
-    } else if chassis == ChassisType::Desktop && memory_type == "DDR4" && configured_speed_mhz <= 2400 {
-        true
-    } else {
-        false
-    };
+    let suspected_no_xmp = detect_suspected_no_xmp(
+        chassis,
+        &memory_type,
+        configured_speed_mhz,
+        rated_speed_mhz,
+        &modules,
+    );
 
     let ram = RamProfile {
         total_gb: total_ram_gb,
@@ -776,13 +997,27 @@ $out | ConvertTo-Json -Depth 6 -Compress
         .gpus
         .unwrap_or_default()
         .into_iter()
-        .map(|g| GpuInfo {
-            name: g.name.unwrap_or_else(|| "GPU".to_string()),
-            vram_gb: (g.vram_bytes.unwrap_or(0) as f64 / (1024.0 * 1024.0 * 1024.0) * 10.0).round() / 10.0,
-            driver_version: g.driver_version.unwrap_or_else(|| "Unknown".to_string()),
-            driver_date: g.driver_date.unwrap_or_default(),
-            rebar_enabled: g.rebar_enabled,
-            pcie_link_info: g.pcie_link_info,
+        .map(|g| {
+            let gpu_name = g.name.unwrap_or_else(|| "GPU".to_string());
+            let raw_ver = g.driver_version.unwrap_or_else(|| "Unknown".to_string());
+            let rebar_enabled = g
+                .pnp_device_id
+                .as_deref()
+                .filter(|id| id.to_ascii_uppercase().starts_with("PCI\\"))
+                .and_then(query_pci_max_bar_mb)
+                .map(|mb| classify_rebar_from_bar_mb(Some(mb)))
+                .unwrap_or(None);
+
+            GpuInfo {
+                driver_version: format_nvidia_wddm_version(&gpu_name, &raw_ver),
+                name: gpu_name,
+                vram_gb: (g.vram_bytes.unwrap_or(0) as f64 / (1024.0 * 1024.0 * 1024.0) * 10.0)
+                    .round()
+                    / 10.0,
+                driver_date: g.driver_date.unwrap_or_default(),
+                rebar_enabled,
+                pcie_link_info: g.pcie_link_info,
+            }
         })
         .collect();
 
@@ -886,26 +1121,24 @@ $out | ConvertTo-Json -Depth 6 -Compress
     .map(|v| v == 1)
     .unwrap_or(true);
 
-    let app_capture = read_registry_u32(
-        HKEY_CURRENT_USER,
-        r"System\GameConfigStore",
-        "GameDVR_Enabled",
-    )
-    .unwrap_or(1);
     let dvr_policy = read_registry_u32(
         HKEY_LOCAL_MACHINE,
         r"SOFTWARE\Policies\Microsoft\Windows\GameDVR",
         "AllowGameDVR",
-    )
-    .unwrap_or(1);
-    let hist_capture = read_registry_u32(
+    );
+    let app_capture = read_registry_u32(
         HKEY_CURRENT_USER,
         r"Software\Microsoft\Windows\CurrentVersion\GameDVR",
         "AppCaptureEnabled",
-    )
-    .unwrap_or(1);
+    );
+    let hist_capture = read_registry_u32(
+        HKEY_CURRENT_USER,
+        r"Software\Microsoft\Windows\CurrentVersion\GameDVR",
+        "HistoricalCaptureEnabled",
+    );
 
-    let game_dvr_background_recording = dvr_policy != 0 && (app_capture != 0 || hist_capture != 0);
+    let game_dvr_background_recording =
+        is_gamedvr_background_recording_active(dvr_policy, app_capture, hist_capture);
 
     let hags_enabled = read_registry_u32(
         HKEY_LOCAL_MACHINE,
@@ -935,7 +1168,7 @@ $out | ConvertTo-Json -Depth 6 -Compress
         vbs_enabled,
         pagefile_on_hdd_when_ssd_exists,
         pagefile_locations,
-        startup_app_count: count_startup_entries(),
+        startup_app_count: count_enabled_startup_entries(),
     };
 
     let os = OsProfile {
@@ -971,4 +1204,133 @@ $out | ConvertTo-Json -Depth 6 -Compress
         power_and_gaming,
         os,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_mod(locator: &str, bank: &str) -> RamModuleInfo {
+        RamModuleInfo {
+            manufacturer: "Kingston".to_string(),
+            part_number: "KF432C16BB/8".to_string(),
+            capacity_gb: 8.0,
+            configured_speed_mhz: 3200,
+            rated_speed_mhz: 3200,
+            memory_type: "DDR4".to_string(),
+            device_locator: locator.to_string(),
+            bank_label: bank.to_string(),
+            voltage_mv: Some(1350),
+        }
+    }
+
+    #[test]
+    fn ram_two_slots_dimm1_dimm1_is_always_dual_channel() {
+        let mods = vec![
+            mk_mod("DIMM 1", "P0 CHANNEL A"),
+            mk_mod("DIMM 1", "P0 CHANNEL B"),
+        ];
+        // Both real 2-slot board and boards reporting 4 slots in SMBIOS
+        assert_eq!(analyze_ram_channels(&mods, 2), ("Dual-Channel".to_string(), false));
+        assert_eq!(analyze_ram_channels(&mods, 4), ("Dual-Channel".to_string(), false));
+
+        // Even with generic P0/P1 banks, 2-slot board or identical locators never trigger wrong-slot
+        let generic_mods = vec![mk_mod("DIMM 1", "BANK 0"), mk_mod("DIMM 1", "BANK 1")];
+        assert_eq!(analyze_ram_channels(&generic_mods, 2), ("Dual-Channel".to_string(), false));
+        assert_eq!(analyze_ram_channels(&generic_mods, 4), ("Dual-Channel".to_string(), false));
+    }
+
+    #[test]
+    fn ram_four_slots_same_channel_a1_a2_flags_single_channel() {
+        let mods = vec![mk_mod("DIMM_A1", "BANK 0"), mk_mod("DIMM_A2", "BANK 1")];
+        assert_eq!(analyze_ram_channels(&mods, 4), ("Single-Channel".to_string(), true));
+    }
+
+    #[test]
+    fn ram_four_slots_interleaved_a2_b2_is_dual_channel() {
+        let mods = vec![mk_mod("DIMM_A2", "BANK 1"), mk_mod("DIMM_B2", "BANK 3")];
+        assert_eq!(analyze_ram_channels(&mods, 4), ("Dual-Channel".to_string(), false));
+    }
+
+    #[test]
+    fn gamedvr_windows11_defaults_and_off_state_are_not_flagged() {
+        // Fresh Win 11 where AppCaptureEnabled / HistoricalCaptureEnabled do not exist
+        assert!(!is_gamedvr_background_recording_active(None, None, None));
+        // Explicitly turned off in Settings -> Gaming -> Captures
+        assert!(!is_gamedvr_background_recording_active(None, Some(0), Some(0)));
+        // Active via HistoricalCaptureEnabled ("Grabar lo que ha pasado" = On)
+        assert!(is_gamedvr_background_recording_active(None, Some(0), Some(1)));
+        assert!(is_gamedvr_background_recording_active(None, Some(1), None));
+        // Blocked by group policy even if user reg keys were 1
+        assert!(!is_gamedvr_background_recording_active(Some(0), Some(1), Some(1)));
+    }
+
+    #[test]
+    fn intel_dual_controller_4slot_is_dual_channel_unless_same_mc() {
+        // Controller0-ChannelA vs Controller1-ChannelA = Dual-Channel across controllers
+        let dual_mc = vec![
+            mk_mod("Controller0-ChannelA-DIMM1", "BANK 0"),
+            mk_mod("Controller1-ChannelA-DIMM1", "BANK 2"),
+        ];
+        assert_eq!(analyze_ram_channels(&dual_mc, 4), ("Dual-Channel".to_string(), false));
+
+        // Same controller + same channel = Single-Channel wrong slots
+        let same_mc = vec![
+            mk_mod("Controller0-ChannelA-DIMM0", "BANK 0"),
+            mk_mod("Controller0-ChannelA-DIMM1", "BANK 1"),
+        ];
+        assert_eq!(analyze_ram_channels(&same_mc, 4), ("Single-Channel".to_string(), true));
+    }
+
+    #[test]
+    fn native_2400_jedec_stick_is_not_flagged_as_missing_xmp() {
+        let mut native_mod = mk_mod("Controller0-ChannelA-DIMM0", "BANK 0");
+        native_mod.part_number = "PSD44G240081".to_string();
+        native_mod.configured_speed_mhz = 2400;
+        native_mod.rated_speed_mhz = 2400;
+        assert!(!detect_suspected_no_xmp(
+            ChassisType::Desktop,
+            "DDR4",
+            2400,
+            2400,
+            &[native_mod]
+        ));
+
+        let mut xmp_mod = mk_mod("DIMM_A2", "BANK 1");
+        xmp_mod.part_number = "CMK16GX4M2B3200C16".to_string();
+        xmp_mod.configured_speed_mhz = 2133;
+        xmp_mod.rated_speed_mhz = 3200;
+        assert!(detect_suspected_no_xmp(
+            ChassisType::Desktop,
+            "DDR4",
+            2133,
+            3200,
+            &[xmp_mod]
+        ));
+    }
+
+    #[test]
+    fn nvidia_wddm_driver_version_converts_to_short_branch() {
+        assert_eq!(
+            format_nvidia_wddm_version("NVIDIA T400", "32.0.16.2114"),
+            "621.14"
+        );
+        assert_eq!(
+            format_nvidia_wddm_version("NVIDIA GeForce RTX 4070", "32.0.15.6614"),
+            "566.14"
+        );
+        assert_eq!(
+            format_nvidia_wddm_version("AMD Radeon RX 7800 XT", "31.0.24002.92"),
+            "31.0.24002.92"
+        );
+    }
+
+    #[test]
+    fn rebar_bar_size_classifier_handles_256mb_off_and_16gb_large_bar_on() {
+        assert_eq!(classify_rebar_from_bar_mb(Some(16384)), Some(true)); // RTX 3060 12GB ReBAR ON (ResType_MemLarge)
+        assert_eq!(classify_rebar_from_bar_mb(Some(8192)), Some(true));  // 8GB GPU ReBAR ON
+        assert_eq!(classify_rebar_from_bar_mb(Some(512)), Some(true));   // 4GB GPU small ReBAR ON
+        assert_eq!(classify_rebar_from_bar_mb(Some(256)), Some(false));  // Legacy BAR1 = 256MB (ReBAR OFF)
+        assert_eq!(classify_rebar_from_bar_mb(None), None);
+    }
 }

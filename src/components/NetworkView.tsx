@@ -35,9 +35,10 @@ import type {
 
 interface NetworkViewProps {
   chassis: ChassisType;
+  isAdmin: boolean;
 }
 
-export function NetworkView({ chassis }: NetworkViewProps) {
+export function NetworkView({ chassis, isAdmin }: NetworkViewProps) {
   const [audit, setAudit] = useState<NetworkAuditState | null>(null);
   const [loading, setLoading] = useState(true);
   const [pingReport, setPingReport] = useState<PingTestReport | null>(null);
@@ -645,11 +646,12 @@ export function NetworkView({ chassis }: NetworkViewProps) {
           <div className="flex flex-wrap items-center gap-2">
             {primary && (
               <button
-                disabled={busyAction}
+                disabled={!isAdmin || busyAction}
                 onClick={() => void handleApplyDns("DHCP Automático", [])}
-                className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 text-xs font-medium border border-white/10 flex items-center gap-1.5 cursor-pointer"
+                title={isAdmin ? "Restaurar DNS automático" : "Requiere modo Administrador"}
+                className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-40 text-zinc-200 text-xs font-medium border border-white/10 flex items-center gap-1.5 cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                {!isAdmin ? <Lock className="w-3.5 h-3.5" /> : <RotateCcw className="w-3.5 h-3.5" />}
                 Restaurar DHCP
               </button>
             )}
@@ -698,13 +700,14 @@ export function NetworkView({ chassis }: NetworkViewProps) {
                     {d.avgQueryMs !== null ? `${d.avgQueryMs.toFixed(1)} ms` : "Timeout"}
                   </span>
                   <button
-                    disabled={!primary || busyAction || d.isCurrent || !d.reachable}
+                    disabled={!isAdmin || !primary || busyAction || d.isCurrent || !d.reachable}
                     onClick={() =>
                       void handleApplyDns(d.providerName, [d.primaryIp, d.secondaryIp])
                     }
+                    title={isAdmin ? "Aplicar este DNS" : "Requiere modo Administrador"}
                     className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-40 text-cyan-200 font-semibold border border-cyan-500/30 cursor-pointer"
                   >
-                    {d.isCurrent ? "Activo" : "Aplicar DNS"}
+                    {!isAdmin ? "Requiere Admin" : d.isCurrent ? "Activo" : "Aplicar DNS"}
                   </button>
                 </div>
               </div>
@@ -713,8 +716,15 @@ export function NetworkView({ chassis }: NetworkViewProps) {
         )}
       </section>
 
-      {/* NetworkThrottlingIndex + Ethernet EEE Tweak + Anti-TCP Snake Oil Box */}
+      {/* NetworkThrottlingIndex Tweak + Ethernet EEE Tweak + Anti-TCP Snake Oil Box */}
       <section className="glass-panel rounded-2xl p-5 space-y-5">
+        {!isAdmin && (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200 flex items-center gap-2">
+            <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>Requiere modo Administrador para aplicar cambios de adaptador/registro HKLM (DNS, NetworkThrottlingIndex y EEE).</span>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1 max-w-2xl">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
@@ -727,9 +737,10 @@ export function NetworkView({ chassis }: NetworkViewProps) {
           </div>
 
           <button
-            disabled={busyAction || !audit}
+            disabled={!isAdmin || busyAction || !audit}
             onClick={() => void handleToggleThrottling()}
-            className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer shrink-0 flex items-center px-1 ${
+            title={isAdmin ? "Alternar NetworkThrottlingIndex" : "Requiere modo Administrador"}
+            className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer shrink-0 flex items-center px-1 disabled:opacity-35 disabled:cursor-not-allowed ${
               audit?.throttlingDisabled ? "bg-emerald-500" : "bg-zinc-700"
             }`}
           >
@@ -766,10 +777,12 @@ export function NetworkView({ chassis }: NetworkViewProps) {
           </div>
 
           <button
-            disabled={busyAction || !audit || eeeUnavailable || chassis === "laptop"}
+            disabled={!isAdmin || busyAction || !audit || eeeUnavailable || chassis === "laptop"}
             onClick={() => void handleToggleEee()}
             title={
-              chassis === "laptop"
+              !isAdmin
+                ? "Requiere modo Administrador"
+                : chassis === "laptop"
                 ? "Bloqueado en Notebook para cuidar batería"
                 : eeeUnavailable
                 ? "Propiedad EEE no expuesta por este adaptador"

@@ -567,10 +567,15 @@ pub async fn toggle_startup_item(
     scope: String,
     name: String,
     enable: bool,
+    state: State<'_, AppState>,
 ) -> Result<(), String> {
     tokio::task::spawn_blocking(move || gaming::toggle_startup_item(&scope, &name, enable))
         .await
-        .map_err(|e| format!("Task join error: {}", e))?
+        .map_err(|e| format!("Task join error: {}", e))??;
+    if let Ok(mut guard) = state.cached_audit.lock() {
+        *guard = None;
+    }
+    Ok(())
 }
 
 #[tauri::command]

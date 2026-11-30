@@ -189,19 +189,24 @@ pub fn get_tweaks_list(profile: &SystemProfile) -> Vec<TweakItem> {
     let pcie_off = pcie_ac == Some(0);
 
     // 4. GameDVR Off (keeping Game Bar)
+    let dvr_policy = read_reg_dword(
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\Policies\Microsoft\Windows\GameDVR",
+        "AllowGameDVR",
+    );
     let app_cap = read_reg_dword(
         HKEY_CURRENT_USER,
         r"Software\Microsoft\Windows\CurrentVersion\GameDVR",
         "AppCaptureEnabled",
-    )
-    .unwrap_or(1);
-    let dvr_en = read_reg_dword(
+    );
+    let hist_cap = read_reg_dword(
         HKEY_CURRENT_USER,
-        r"System\GameConfigStore",
-        "GameDVR_Enabled",
-    )
-    .unwrap_or(1);
-    let game_dvr_off = app_cap == 0 && dvr_en == 0;
+        r"Software\Microsoft\Windows\CurrentVersion\GameDVR",
+        "HistoricalCaptureEnabled",
+    );
+    let game_dvr_off = !crate::hardware::is_gamedvr_background_recording_active(
+        dvr_policy, app_cap, hist_cap,
+    );
 
     // 5. Game Mode On
     let game_mode_on = read_reg_dword(

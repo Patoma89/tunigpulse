@@ -111,6 +111,11 @@ pub fn decode_windows_console_output(bytes: &[u8]) -> String {
         .replace('\r', "")
 }
 
+pub fn is_ignored_phantom_pnp_code(code: u32) -> bool {
+    // 0 = OK, 24 = Device not present (e.g. unplugged ACPI PS/2 port), 45 = Phantom / disconnected USB
+    matches!(code, 0 | 24 | 45)
+}
+
 pub fn describe_pnp_error_code(code: u32) -> (&'static str, bool) {
     match code {
         22 => ("Deshabilitado manualmente por el usuario", true),
@@ -274,6 +279,7 @@ $devs = @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.ConfigManagerError
         .devices
         .unwrap_or_default()
         .into_iter()
+        .filter(|d| !is_ignored_phantom_pnp_code(d.error_code.unwrap_or(0)))
         .map(|d| {
             let code = d.error_code.unwrap_or(0);
             let (desc, is_manual) = describe_pnp_error_code(code);
@@ -382,5 +388,15 @@ mod tests {
         let (desc28, manual28) = describe_pnp_error_code(28);
         assert!(!manual28);
         assert!(desc28.contains("Driver"));
+    }
+
+    #[test]
+    fn phantom_pnp_codes_24_and_45_are_ignored() {
+        assert!(is_ignored_phantom_pnp_code(0));
+        assert!(is_ignored_phantom_pnp_code(24));
+        assert!(is_ignored_phantom_pnp_code(45));
+        assert!(!is_ignored_phantom_pnp_code(22));
+        assert!(!is_ignored_phantom_pnp_code(28));
+        assert!(!is_ignored_phantom_pnp_code(43));
     }
 }

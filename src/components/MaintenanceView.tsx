@@ -425,7 +425,9 @@ export function MaintenanceView({ isAdmin }: MaintenanceViewProps) {
                 ) : (
                   <DownloadCloud className="w-4 h-4" />
                 )}
-                {checkingWu ? "Consultando Windows Update..." : "Buscar drivers oficiales en Windows Update"}
+                {checkingWu
+                  ? "Consultando Windows Update (15-40s)..."
+                  : "Buscar drivers oficiales en Windows Update"}
               </button>
 
               <button

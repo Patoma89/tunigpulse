@@ -28,7 +28,11 @@ const PROTECTED_WHITELIST_BADGES = [
   "WebView2 & Windows Core",
 ];
 
-export function GamingView() {
+interface GamingViewProps {
+  onAfterChange?: () => void;
+}
+
+export function GamingView({ onAfterChange }: GamingViewProps) {
   const [boost, setBoost] = useState<GamingBoostState | null>(null);
   const [selectedExes, setSelectedExes] = useState<Record<string, boolean>>({});
   const [pauseWsearch, setPauseWsearch] = useState(true);
@@ -105,6 +109,7 @@ export function GamingView() {
       setStartup((prev) =>
         prev.map((s) => (s.id === item.id ? { ...s, enabled: !s.enabled } : s))
       );
+      onAfterChange?.();
     } catch (err) {
       setErrorMsg(String(err));
     } finally {

@@ -270,11 +270,20 @@ export function HardwareProView({ profile }: HardwareProViewProps) {
               key={`${mod.deviceLocator}-${idx}`}
               className="rounded-xl bg-cyan-500/[0.05] border border-cyan-500/25 p-3.5 text-xs space-y-1.5"
             >
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-cyan-300 font-bold">
-                  {mod.deviceLocator || mod.bankLabel || `DIMM ${idx + 1}`}
-                </span>
-                <span className="text-white font-bold">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="font-mono text-cyan-300 font-bold block truncate">
+                    {mod.deviceLocator || mod.bankLabel || `DIMM ${idx + 1}`}
+                  </span>
+                  {mod.bankLabel &&
+                    mod.deviceLocator &&
+                    mod.bankLabel.toLowerCase() !== mod.deviceLocator.toLowerCase() && (
+                      <span className="text-[10px] font-mono text-zinc-400 block truncate">
+                        {mod.bankLabel}
+                      </span>
+                    )}
+                </div>
+                <span className="text-white font-bold shrink-0">
                   {mod.capacityGb.toFixed(0)} GB {mod.memoryType}
                 </span>
               </div>

@@ -284,6 +284,7 @@ export function App() {
                   <AuditSection
                     findings={audit.findings}
                     healthScore={audit.healthScore}
+                    onNavigateTab={setActiveTab}
                   />
 
                   <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
@@ -321,7 +322,10 @@ export function App() {
         {activeTab === "thermals" && <ThermalsView />}
 
         {activeTab === "cleaner" && (
-          <CleanerView onAfterCleanup={() => void loadAudit(true)} />
+          <CleanerView
+            isAdmin={audit?.isAdmin ?? false}
+            onAfterCleanup={() => void loadAudit(true)}
+          />
         )}
 
         {activeTab === "tweaks" && (
@@ -331,10 +335,15 @@ export function App() {
           />
         )}
 
-        {activeTab === "gaming" && <GamingView />}
+        {activeTab === "gaming" && (
+          <GamingView onAfterChange={() => void loadAudit(true)} />
+        )}
 
         {activeTab === "network" && (
-          <NetworkView chassis={audit?.profile.os.chassis ?? "unknown"} />
+          <NetworkView
+            chassis={audit?.profile.os.chassis ?? "unknown"}
+            isAdmin={audit?.isAdmin ?? false}
+          />
         )}
 
         {activeTab === "debloat" && <DebloatView />}
@@ -344,7 +353,10 @@ export function App() {
         )}
 
         {activeTab === "security" && (
-          <SecurityView onAfterRevert={() => void loadAudit(true)} />
+          <SecurityView
+            isAdmin={audit?.isAdmin ?? false}
+            onAfterRevert={() => void loadAudit(true)}
+          />
         )}
       </main>
 

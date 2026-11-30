@@ -165,11 +165,13 @@ mod smoke_tests {
         let profile = collect_system_profile().expect("live hardware probe should succeed");
         let (findings, score) = evaluate_audit(&profile);
         println!(
-            "CPU: {} | RAM: {:.1}GB {} @ {} MT/s | Score: {} | Findings: {}",
+            "CPU: {} | RAM: {:.1}GB {} @ {} MT/s | GPU: {:?} | ReBAR: {:?} | Score: {} | Findings: {}",
             profile.cpu.name,
             profile.ram.total_gb,
             profile.ram.memory_type,
             profile.ram.configured_speed_mhz,
+            profile.gpus.first().map(|g| format!("{} ({})", g.name, g.driver_version)),
+            profile.gpus.first().and_then(|g| g.rebar_enabled),
             score,
             findings.len()
         );

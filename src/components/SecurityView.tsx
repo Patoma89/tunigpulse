@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   History,
   Loader2,
+  Lock,
   PlusCircle,
   RotateCcw,
   ShieldCheck,
@@ -18,10 +19,11 @@ import {
 import type { SecurityCenterState } from "../types/system";
 
 interface SecurityViewProps {
+  isAdmin: boolean;
   onAfterRevert?: () => void;
 }
 
-export function SecurityView({ onAfterRevert }: SecurityViewProps) {
+export function SecurityView({ isAdmin, onAfterRevert }: SecurityViewProps) {
   const [state, setState] = useState<SecurityCenterState | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -213,16 +215,23 @@ export function SecurityView({ onAfterRevert }: SecurityViewProps) {
               className="px-3 py-1.5 rounded-xl bg-[#090c12] border border-white/10 text-xs text-white focus:outline-none"
             />
             <button
-              disabled={creatingRp}
+              disabled={!isAdmin || creatingRp}
               onClick={() => void handleCreateRestorePoint()}
-              className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              title={isAdmin ? "Crear punto de restauración" : "Requiere permisos de Administrador"}
+              className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
-              {creatingRp ? (
+              {!isAdmin ? (
+                <Lock className="w-3.5 h-3.5" />
+              ) : creatingRp ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <PlusCircle className="w-3.5 h-3.5" />
               )}
-              {creatingRp ? "Creando..." : "Crear Punto Ahora"}
+              {!isAdmin
+                ? "Requiere Admin"
+                : creatingRp
+                ? "Creando..."
+                : "Crear Punto Ahora"}
             </button>
           </div>
         </div>

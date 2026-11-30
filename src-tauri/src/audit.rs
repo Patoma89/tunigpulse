@@ -261,7 +261,15 @@ pub fn evaluate_audit(profile: &SystemProfile) -> (Vec<AuditFinding>, u8) {
             .ram
             .modules
             .iter()
-            .map(|m| m.device_locator.clone())
+            .map(|m| {
+                let loc = m.device_locator.trim();
+                let bank = m.bank_label.trim();
+                if !bank.is_empty() && !bank.eq_ignore_ascii_case(loc) {
+                    format!("{} ({})", loc, bank)
+                } else {
+                    loc.to_string()
+                }
+            })
             .collect();
         findings.push(AuditFinding {
             id: "ram_wrong_slots".to_string(),
@@ -341,7 +349,7 @@ pub fn evaluate_audit(profile: &SystemProfile) -> (Vec<AuditFinding>, u8) {
                     why_it_matters: "Los SSD necesitan espacio libre para su caché SLC y nivelación de desgaste; por debajo del 10% sufren caídas severas de velocidad y tirones.".to_string(),
                     hardware_context: format!("{} · {}", disk.model, mounts_label),
                     recommended_action: "Liberar al menos hasta dejar 15% libre (idealmente > 25 GB).".to_string(),
-                    action_kind: None,
+                    action_kind: Some("goto_cleaner".to_string()),
                 });
             } else if disk.free_percent < 15.0 {
                 disk_issue_found = true;
@@ -354,7 +362,7 @@ pub fn evaluate_audit(profile: &SystemProfile) -> (Vec<AuditFinding>, u8) {
                     why_it_matters: "Conviene mantener 15% libre para evitar degradación de escritura en SSDs.".to_string(),
                     hardware_context: format!("{} · {}", disk.model, mounts_label),
                     recommended_action: "Hacer limpieza periódica o mover juegos pesados a otro disco.".to_string(),
-                    action_kind: None,
+                    action_kind: Some("goto_cleaner".to_string()),
                 });
             }
         }
@@ -407,8 +415,8 @@ pub fn evaluate_audit(profile: &SystemProfile) -> (Vec<AuditFinding>, u8) {
             summary: "La captura continua de Xbox GameDVR consume recursos de GPU/codificador mientras jugás.".to_string(),
             why_it_matters: "Desactivar solo GameDVR (sin desinstalar Game Bar, que es necesaria en Ryzen X3D y Game Pass) recupera fluidez sin romper nada.".to_string(),
             hardware_context: format!("Game Mode: {}", if profile.power_and_gaming.game_mode_enabled { "Activo" } else { "Inactivo" }),
-            recommended_action: "Desactivar la grabación en segundo plano de GameDVR (disponible en Fase 3 con 1 switch).".to_string(),
-            action_kind: None,
+            recommended_action: "Desactivar la grabación en segundo plano desde Optimización Smart (1 switch) o en Configuración de Windows → Juegos → Capturas.".to_string(),
+            action_kind: Some("goto_tweaks".to_string()),
         });
     } else {
         findings.push(AuditFinding {
@@ -433,8 +441,8 @@ pub fn evaluate_audit(profile: &SystemProfile) -> (Vec<AuditFinding>, u8) {
             summary: "El Modo Juego está apagado; en CPUs modernas ayuda a priorizar el juego y evitar actualizaciones durante partidas.".to_string(),
             why_it_matters: "En Ryzen X3D dual-CCD e Intel Thread Director, el Modo Juego colabora con el scheduler del sistema.".to_string(),
             hardware_context: profile.cpu.name.clone(),
-            recommended_action: "Activar Modo Juego en Configuración de Windows -> Juegos.".to_string(),
-            action_kind: None,
+            recommended_action: "Activar Modo Juego desde Optimización Smart (1 switch).".to_string(),
+            action_kind: Some("goto_tweaks".to_string()),
         });
     }
 

@@ -7,6 +7,7 @@ import {
   HardDrive,
   Info,
   Loader2,
+  Lock,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -31,6 +32,7 @@ import type {
 } from "../types/system";
 
 interface CleanerViewProps {
+  isAdmin: boolean;
   onAfterCleanup?: () => void;
 }
 
@@ -41,7 +43,7 @@ function formatSizeMb(mb: number): string {
   return `${mb.toFixed(1)} MB`;
 }
 
-export function CleanerView({ onAfterCleanup }: CleanerViewProps) {
+export function CleanerView({ isAdmin, onAfterCleanup }: CleanerViewProps) {
   const [subTab, setSubTab] = useState<CleanerSubTab>("tier1");
   const [scan, setScan] = useState<CleanScanSummary | null>(null);
   const [scanning, setScanning] = useState<boolean>(true);
@@ -505,16 +507,23 @@ export function CleanerView({ onAfterCleanup }: CleanerViewProps) {
                 </div>
 
                 <button
-                  disabled={runningDism}
+                  disabled={!isAdmin || runningDism}
                   onClick={() => void handleRunDism()}
-                  className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0"
+                  title={isAdmin ? "Ejecutar limpieza WinSxS" : "Requiere permisos de Administrador"}
+                  className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-45 text-slate-950 text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0"
                 >
-                  {runningDism ? (
+                  {!isAdmin ? (
+                    <Lock className="w-4 h-4" />
+                  ) : runningDism ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <HardDrive className="w-4 h-4" />
                   )}
-                  {runningDism ? "Ejecutando DISM..." : "Ejecutar DISM Cleanup"}
+                  {!isAdmin
+                    ? "Requiere Admin"
+                    : runningDism
+                    ? "Ejecutando DISM..."
+                    : "Ejecutar DISM Cleanup"}
                 </button>
               </div>
 

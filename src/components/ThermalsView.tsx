@@ -59,6 +59,9 @@ function playAlertChime() {
     gain.connect(ctx.destination);
     osc.start();
     osc.stop(ctx.currentTime + 0.35);
+    setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 500);
   } catch {}
 }
 
@@ -153,13 +156,19 @@ export function ThermalsView() {
   const [snap, setSnap] = useState<ThermalSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [thresholds, setThresholds] = useState<ThermalThresholds>(() => loadThresholds());
+  const thresholdsRef = useRef<ThermalThresholds>(thresholds);
   const [minMax, setMinMax] = useState<Record<string, { min: number; max: number }>>({});
   const [history, setHistory] = useState<Record<string, number[]>>({});
   const lastAlertPlayedRef = useRef<number>(0);
 
+  useEffect(() => {
+    thresholdsRef.current = thresholds;
+  }, [thresholds]);
+
   const updateThresholds = (patch: Partial<ThermalThresholds>) => {
     setThresholds((prev) => {
       const next = { ...prev, ...patch };
+      thresholdsRef.current = next;
       try {
         localStorage.setItem(THRESHOLDS_KEY, JSON.stringify(next));
       } catch {}
@@ -167,41 +176,39 @@ export function ThermalsView() {
     });
   };
 
-  const poll = useCallback(
-    async (forceWmi = false) => {
-      try {
-        const res = await getThermalSnapshot(forceWmi);
-        setSnap(res);
-        setMinMax((prev) => {
-          const next = { ...prev };
-          for (const s of res.sensors) {
-            const cur = next[s.id];
-            next[s.id] = cur
-              ? { min: Math.min(cur.min, s.tempC), max: Math.max(cur.max, s.tempC) }
-              : { min: s.tempC, max: s.tempC };
-          }
-          return next;
-        });
-        setHistory((prev) => {
-          const next = { ...prev };
-          for (const s of res.sensors) {
-            const arr = next[s.id] ?? [];
-            next[s.id] = [...arr.slice(-39), s.tempC];
-          }
-          return next;
-        });
-
-        const hasCrit = res.sensors.some((s) => s.tempC >= getSensorLimits(s, thresholds).crit);
-        if (hasCrit && thresholds.soundEnabled && Date.now() - lastAlertPlayedRef.current > 15000) {
-          lastAlertPlayedRef.current = Date.now();
-          playAlertChime();
+  const poll = useCallback(async (forceWmi = false) => {
+    try {
+      const res = await getThermalSnapshot(forceWmi);
+      setSnap(res);
+      setMinMax((prev) => {
+        const next = { ...prev };
+        for (const s of res.sensors) {
+          const cur = next[s.id];
+          next[s.id] = cur
+            ? { min: Math.min(cur.min, s.tempC), max: Math.max(cur.max, s.tempC) }
+            : { min: s.tempC, max: s.tempC };
         }
-      } finally {
-        setLoading(false);
+        return next;
+      });
+      setHistory((prev) => {
+        const next = { ...prev };
+        for (const s of res.sensors) {
+          const arr = next[s.id] ?? [];
+          next[s.id] = [...arr.slice(-39), s.tempC];
+        }
+        return next;
+      });
+
+      const tNow = thresholdsRef.current;
+      const hasCrit = res.sensors.some((s) => s.tempC >= getSensorLimits(s, tNow).crit);
+      if (hasCrit && tNow.soundEnabled && Date.now() - lastAlertPlayedRef.current > 15000) {
+        lastAlertPlayedRef.current = Date.now();
+        playAlertChime();
       }
-    },
-    [thresholds]
-  );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     void poll(true);

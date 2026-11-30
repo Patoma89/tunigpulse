@@ -97,7 +97,7 @@ function drawFlexCard(
   ctx.fill();
   ctx.fillStyle = theme.brandColor;
   ctx.font = "700 13px 'Segoe UI', sans-serif";
-  ctx.fillText("v1.2.0", 290, 81);
+  ctx.fillText("v1.2.1", 290, 81);
 
   ctx.fillStyle = "#94a3b8";
   ctx.font = "500 17px 'Segoe UI', sans-serif";
@@ -295,7 +295,7 @@ function drawFlexCard(
   ctx.fillText(
     fitText(
       ctx,
-      `Generado con TunigPulse v1.2.0 · por Patoma89 · ${p.scannedAt}`,
+      `Generado con TunigPulse v1.2.1 · por Patoma89 · ${p.scannedAt}`,
       820
     ),
     64,

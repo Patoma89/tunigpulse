@@ -2,18 +2,20 @@ import { useState } from "react";
 import {
   AlertOctagon,
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   ExternalLink,
   Info,
 } from "lucide-react";
-import type { AuditFinding, AuditSeverity } from "../types/system";
+import type { AuditFinding, AuditSeverity, NavTabId } from "../types/system";
 import { openDisplaySettings, openPowerSettings } from "../lib/tauri";
 
 interface AuditSectionProps {
   findings: AuditFinding[];
   healthScore: number;
+  onNavigateTab?: (tab: NavTabId) => void;
 }
 
 const SEVERITY_META: Record<
@@ -38,7 +40,7 @@ const SEVERITY_META: Record<
     Icon: AlertTriangle,
   },
   info: {
-    label: "Contexto",
+    label: "Info",
     badgeClass: "bg-sky-500/15 text-sky-300 border-sky-500/30",
     borderClass: "border-sky-500/20",
     Icon: Info,
@@ -51,7 +53,7 @@ const SEVERITY_META: Record<
   },
 };
 
-export function AuditSection({ findings, healthScore }: AuditSectionProps) {
+export function AuditSection({ findings, healthScore, onNavigateTab }: AuditSectionProps) {
   const [filter, setFilter] = useState<"all" | AuditSeverity>("all");
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
@@ -75,6 +77,10 @@ export function AuditSection({ findings, healthScore }: AuditSectionProps) {
       await openDisplaySettings();
     } else if (actionKind === "open_power_settings") {
       await openPowerSettings();
+    } else if (actionKind === "goto_tweaks") {
+      onNavigateTab?.("tweaks");
+    } else if (actionKind === "goto_cleaner") {
+      onNavigateTab?.("cleaner");
     }
   };
 
@@ -97,6 +103,7 @@ export function AuditSection({ findings, healthScore }: AuditSectionProps) {
               ["all", `Todos (${counts.all})`],
               ["critical", `Críticos (${counts.critical})`],
               ["warning", `Avisos (${counts.warning})`],
+              ["info", `Info (${counts.info})`],
               ["optimal", `Óptimos (${counts.optimal})`],
             ] as const
           ).map(([key, label]) => (
@@ -162,8 +169,16 @@ export function AuditSection({ findings, healthScore }: AuditSectionProps) {
                         onClick={() => handleAction(finding.actionKind)}
                         className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
-                        Abrir Ajuste
-                        <ExternalLink className="w-3.5 h-3.5" />
+                        {finding.actionKind === "goto_tweaks"
+                          ? "Ir a Optimización"
+                          : finding.actionKind === "goto_cleaner"
+                          ? "Ir a Limpieza"
+                          : "Abrir Ajuste"}
+                        {finding.actionKind.startsWith("goto_") ? (
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        ) : (
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        )}
                       </button>
                     )}
                     <button

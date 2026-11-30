@@ -186,7 +186,7 @@ export function Sidebar({
                   {isAdmin ? "Admin" : "Estándar"}
                 </span>
               )}
-              <span className="text-cyan-400/80">v1.2.0</span>
+              <span className="text-cyan-400/80">v1.2.1</span>
             </span>
           </div>
           <button

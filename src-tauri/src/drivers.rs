@@ -64,8 +64,21 @@ pub struct DriverBackupResult {
     pub message: String,
 }
 
-pub fn is_microsoft_inbox_2006(provider: &str, driver_date: &str) -> bool {
-    provider.to_lowercase().contains("microsoft") && driver_date.trim().starts_with("2006-")
+pub fn is_windows_inbox_driver(provider: &str, version: &str, driver_date: &str) -> bool {
+    let trimmed_date = driver_date.trim();
+    if trimmed_date.starts_with("2006-") {
+        return true;
+    }
+    provider.to_lowercase().contains("microsoft") && version.trim().starts_with("10.0.")
+}
+
+pub fn is_symbolic_vendor_date(driver_date: &str) -> bool {
+    let year_opt = driver_date
+        .trim()
+        .split('-')
+        .next()
+        .and_then(|y| y.parse::<i32>().ok());
+    matches!(year_opt, Some(y) if (1960..=2006).contains(&y))
 }
 
 pub fn is_ignored_virtual_driver(device_name: &str, device_class: &str) -> bool {
@@ -89,6 +102,21 @@ pub fn is_ignored_virtual_driver(device_name: &str, device_class: &str) -> bool 
     ];
     if blocked_needles.iter().any(|n| lower_name.contains(n)) {
         return true;
+    }
+
+    if device_class.eq_ignore_ascii_case("MEDIA") {
+        let virtual_audio_needles = [
+            "fxsound",
+            "virtual audio",
+            "vb-audio",
+            "voicemeeter",
+            "steam streaming",
+            "oculus virtual",
+            "sonar",
+        ];
+        if virtual_audio_needles.iter().any(|n| lower_name.contains(n)) {
+            return true;
+        }
     }
 
     if device_class.eq_ignore_ascii_case("System") {
@@ -296,33 +324,66 @@ $list | ConvertTo-Json -Depth 3 -Compress
         let version = row.driver_version.unwrap_or_else(|| "N/D".to_string());
         let driver_date = row.driver_date.unwrap_or_default();
 
-        if is_microsoft_inbox_2006(&provider, &driver_date) {
+        if is_windows_inbox_driver(&provider, &version, &driver_date) {
             continue;
         }
         if is_ignored_virtual_driver(&device_name, &device_class) {
             continue;
         }
 
-        let dedup_key = (device_name.to_lowercase(), version.clone());
+        let category = map_driver_category(&device_class).to_string();
+        let dedup_key = if category == "Chipset / PCI" {
+            (format!("chipset:{}", provider.to_lowercase()), version.clone())
+        } else {
+            (device_name.to_lowercase(), version.clone())
+        };
         if !seen.insert(dedup_key) {
             continue;
         }
 
-        let category = map_driver_category(&device_class).to_string();
-        let age_months = compute_age_months(&driver_date, today);
-        let (status, status_note) = classify_driver_age(&category, age_months);
+        let display_name = if category == "Chipset / PCI" && provider.to_lowercase().contains("intel") && is_symbolic_vendor_date(&driver_date) {
+            "Chipset & Controladores PCI Intel (INF)".to_string()
+        } else {
+            device_name.clone()
+        };
+
+        let display_version = if category == "GPU" {
+            let short = crate::hardware::format_nvidia_wddm_version(&device_name, &version);
+            if short != version {
+                format!("{} (WDDM {})", short, version)
+            } else {
+                version.clone()
+            }
+        } else {
+            version.clone()
+        };
+
+        let (age_months, display_date, status, status_note) = if is_symbolic_vendor_date(&driver_date) {
+            (
+                None,
+                format!("{} (fecha simbólica INF)", driver_date),
+                DriverStatus::Optimal,
+                "INF oficial de chipset instalado (Intel/fabricantes usan fechas simbólicas como 1968-07-17 para prioridad en Windows).".to_string(),
+            )
+        } else {
+            let am = compute_age_months(&driver_date, today);
+            let (st, note) = classify_driver_age(&category, am);
+            let dd = if driver_date.is_empty() {
+                "N/D".to_string()
+            } else {
+                driver_date.clone()
+            };
+            (am, dd, st, note)
+        };
+
         let vendor = match_vendor_download_url(&device_name, &provider);
 
         entries.push(InstalledDriverEntry {
-            device_name,
+            device_name: display_name,
             category,
             provider,
-            version,
-            driver_date: if driver_date.is_empty() {
-                "N/D".to_string()
-            } else {
-                driver_date
-            },
+            version: display_version,
+            driver_date: display_date,
             age_months,
             status,
             status_note,
@@ -404,14 +465,25 @@ $items | ConvertTo-Json -Depth 3 -Compress
         return Ok(Vec::new());
     }
 
-    if trimmed.starts_with('[') {
+    let mut parsed: Vec<WindowsUpdateDriverItem> = if trimmed.starts_with('[') {
         serde_json::from_str::<Vec<WindowsUpdateDriverItem>>(trimmed)
-            .map_err(|e| format!("Error parseando drivers de Windows Update: {}", e))
+            .map_err(|e| format!("Error parseando drivers de Windows Update: {}", e))?
     } else {
         let single = serde_json::from_str::<WindowsUpdateDriverItem>(trimmed)
             .map_err(|e| format!("Error parseando driver de Windows Update: {}", e))?;
-        Ok(vec![single])
+        vec![single]
+    };
+
+    for item in &mut parsed {
+        if item.driver_ver_date.starts_with("1970-")
+            || item.driver_ver_date.starts_with("1968-")
+            || item.driver_ver_date.starts_with("2006-")
+        {
+            item.driver_ver_date.clear();
+        }
     }
+
+    Ok(parsed)
 }
 
 pub fn open_windows_optional_updates() -> Result<(), String> {
@@ -486,11 +558,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn inbox_2006_microsoft_drivers_are_filtered_out() {
-        assert!(is_microsoft_inbox_2006("Microsoft", "2006-06-21"));
-        assert!(is_microsoft_inbox_2006("microsoft corporation", "2006-06-21"));
-        assert!(!is_microsoft_inbox_2006("NVIDIA", "2026-01-15"));
-        assert!(!is_microsoft_inbox_2006("Microsoft", "2025-11-04"));
+    fn inbox_2006_and_microsoft_drivers_are_filtered_out() {
+        assert!(is_windows_inbox_driver("Microsoft", "10.0.26100.1", "2006-06-21"));
+        assert!(is_windows_inbox_driver("Intel(R) PMT", "10.0.26100.9818", "2006-06-20"));
+        assert!(!is_windows_inbox_driver("NVIDIA", "32.0.16.2114", "2026-10-26"));
+        assert!(is_symbolic_vendor_date("1968-07-17"));
+        assert!(!is_symbolic_vendor_date("2025-09-27"));
+        assert!(is_ignored_virtual_driver("FxSound Audio Enhancer", "MEDIA"));
+        assert!(!is_ignored_virtual_driver("Realtek High Definition Audio", "MEDIA"));
     }
 
     #[test]

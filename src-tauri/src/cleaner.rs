@@ -897,6 +897,15 @@ pub fn execute_cleanup(target_ids: Vec<String>) -> CleanExecutionResult {
             | "spotify_steam_cache"
             | "browser_caches"
             | "gpu_shader_cache" => {
+                let display = match id.as_str() {
+                    "user_temp" => "Temporales del Usuario (%TEMP%)",
+                    "windows_temp" => "Temporales de Windows",
+                    "discord_cache" => "Caché multimedia de Discord",
+                    "spotify_steam_cache" => "Caché de Spotify & Steam",
+                    "browser_caches" => "Caché de Navegadores",
+                    "gpu_shader_cache" => "Caché de Shaders GPU",
+                    other => other,
+                };
                 let paths = get_target_paths(&id);
                 let mut freed = 0u64;
                 let mut deleted = 0usize;
@@ -909,7 +918,7 @@ pub fn execute_cleanup(target_ids: Vec<String>) -> CleanExecutionResult {
                 }
                 CleanTargetResult {
                     id: id.clone(),
-                    name: id.clone(),
+                    name: display.to_string(),
                     freed_bytes: freed,
                     freed_mb: round_mb(freed),
                     deleted_files: deleted,
@@ -954,6 +963,10 @@ fn c_drive_free_bytes() -> u64 {
 }
 
 pub fn run_dism_component_cleanup() -> Result<DismCleanupResult, String> {
+    if !crate::maintenance::is_running_as_admin() {
+        return Err("La limpieza de componentes WinSxS (DISM) requiere ejecutar TunigPulse como Administrador.".to_string());
+    }
+
     let before = c_drive_free_bytes();
 
     let output = Command::new("DISM.exe")
@@ -964,8 +977,12 @@ pub fn run_dism_component_cleanup() -> Result<DismCleanupResult, String> {
 
     let after = c_drive_free_bytes();
     let freed = after.saturating_sub(before);
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let stdout = crate::maintenance::decode_windows_console_output(&output.stdout)
+        .trim()
+        .to_string();
+    let stderr = crate::maintenance::decode_windows_console_output(&output.stderr)
+        .trim()
+        .to_string();
 
     let summary = if output.status.success() {
         if stdout.is_empty() {
