@@ -2,6 +2,7 @@ mod audit;
 mod cleaner;
 mod commands;
 mod debloat;
+mod drivers;
 mod gaming;
 mod hardware;
 mod maintenance;
@@ -14,17 +15,19 @@ mod tweaks;
 mod updater;
 
 use commands::{
-    activate_gaming_boost, apply_dns_provider, apply_tweak, check_app_update,
-    create_restore_point, deactivate_gaming_boost, download_and_launch_update, flush_dns_cache,
-    generate_support_report, get_admin_status, get_gaming_state, get_live_telemetry,
-    get_network_audit, get_quick_radar_paths, get_security_center_state, get_system_audit,
-    get_thermal_snapshot, get_tweaks, hide_to_tray, list_startup_items, list_winget_upgrades,
+    activate_gaming_boost, apply_dns_provider, apply_tweak, backup_third_party_drivers,
+    check_app_update, check_windows_update_drivers, create_restore_point, deactivate_gaming_boost,
+    download_and_launch_update, flush_dns_cache, generate_support_report, get_admin_status,
+    get_gaming_state, get_live_telemetry, get_network_audit, get_quick_radar_paths,
+    get_security_center_state, get_system_audit, get_thermal_snapshot, get_tweaks, hide_to_tray,
+    install_essential_apps, list_essential_apps, list_startup_items, list_winget_upgrades,
     move_to_recycle_bin, open_display_settings, open_external_url, open_power_settings,
-    relaunch_as_admin, remove_bloat_packages, reset_baseline, reveal_in_explorer,
-    revert_all_rollbacks, revert_rollback_entry, run_cleanup, run_dism_cleanup, run_dns_benchmark,
-    run_ping_jitter_test, run_windows_repair, run_winget_upgrade, scan_cleaner, scan_crash_doctor,
-    scan_debloat, scan_space_radar, set_anti_reinstall_policy, set_network_throttling_tweak,
-    toggle_startup_item, AppState,
+    open_windows_optional_updates, ping_single_sample, relaunch_as_admin, remove_bloat_packages,
+    reset_baseline, reveal_in_explorer, revert_all_rollbacks, revert_rollback_entry, run_cleanup,
+    run_dism_cleanup, run_dns_benchmark, run_ping_jitter_test, run_windows_repair,
+    run_winget_upgrade, scan_cleaner, scan_crash_doctor, scan_debloat, scan_installed_drivers,
+    scan_space_radar, set_anti_reinstall_policy, set_ethernet_eee_tweak,
+    set_network_throttling_tweak, toggle_startup_item, AppState,
 };
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -130,6 +133,14 @@ pub fn run() {
             check_app_update,
             download_and_launch_update,
             open_external_url,
+            scan_installed_drivers,
+            check_windows_update_drivers,
+            open_windows_optional_updates,
+            backup_third_party_drivers,
+            ping_single_sample,
+            set_ethernet_eee_tweak,
+            list_essential_apps,
+            install_essential_apps,
         ])
         .run(tauri::generate_context!())
         .expect("error while running TunigPulse application");
@@ -249,5 +260,27 @@ mod smoke_tests {
             thermals.sensors.len()
         );
         assert!(!profile.motherboard.product.is_empty());
+    }
+
+    #[test]
+    #[ignore]
+    fn live_v120_probe_smoke() {
+        let drv = crate::drivers::scan_installed_key_drivers().expect("drivers scan ok");
+        let net = get_network_audit().expect("network audit v1.2 ok");
+        let ess = crate::debloat::list_essential_apps();
+        println!(
+            "Drivers scanned: {} (outdated: {}, aging: {}) | Gateway: {:?} | EEE: {:?} | Essential Apps: {}",
+            drv.total_scanned,
+            drv.outdated_count,
+            drv.aging_count,
+            net.default_gateway_ip,
+            net.eee_enabled,
+            ess.len()
+        );
+        assert!(drv
+            .drivers
+            .iter()
+            .all(|d| !(d.provider.to_lowercase().contains("microsoft") && d.driver_date.starts_with("2006-"))));
+        assert_eq!(ess.len(), 10);
     }
 }

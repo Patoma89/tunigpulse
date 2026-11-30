@@ -26,13 +26,19 @@ import { ThermalsView } from "./components/ThermalsView";
 import { TweaksView } from "./components/TweaksView";
 import { UpdateModal } from "./components/UpdateModal";
 import {
+  checkAppUpdate,
   fetchLiveTelemetry,
   fetchSystemAudit,
   hideToTray,
   relaunchAsAdmin,
 } from "./lib/tauri";
 import { applySkinToDocument, getInitialSkin, type SkinId } from "./lib/skins";
-import type { LiveTelemetry, NavTabId, SystemAuditResponse } from "./types/system";
+import type {
+  AppUpdateInfo,
+  LiveTelemetry,
+  NavTabId,
+  SystemAuditResponse,
+} from "./types/system";
 
 const TAB_TITLES: Record<NavTabId, string> = {
   dashboard: "Diagnóstico y Salud del Sistema",
@@ -42,8 +48,8 @@ const TAB_TITLES: Record<NavTabId, string> = {
   tweaks: "Optimización Inteligente (Hardware-Aware)",
   gaming: "Modo Juego & Programas de Inicio",
   network: "Red, Latencia & Ping Doctor",
-  debloat: "Debloater Quirúrgico & Actualizador winget",
-  maintenance: "Doctor de Crashes & Reparación de Windows",
+  debloat: "Debloater Quirúrgico & Kit PC Nueva",
+  maintenance: "Doctor de Crashes, Drivers & Reparación",
   security: "Centro de Seguridad & Rollback",
 };
 
@@ -59,11 +65,26 @@ export function App() {
   const [showDiscordCard, setShowDiscordCard] = useState(false);
   const [showSupportModal, setShowSupportModal] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [skinId, setSkinId] = useState<SkinId>(() => getInitialSkin());
 
   useEffect(() => {
     applySkinToDocument(skinId);
   }, [skinId]);
+
+  useEffect(() => {
+    let mounted = true;
+    checkAppUpdate()
+      .then((res) => {
+        if (mounted) setUpdateInfo(res);
+      })
+      .catch(() => {
+        // Silent background check: ignore offline or rate-limit errors
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const loadAudit = useCallback(async (forceRefresh = false) => {
     try {
@@ -150,6 +171,9 @@ export function App() {
         skinId={skinId}
         onChangeSkin={setSkinId}
         onOpenUpdates={() => setShowUpdateModal(true)}
+        availableUpdateVersion={
+          updateInfo?.updateAvailable ? updateInfo.latestVersion : null
+        }
       />
 
       <main className="flex-1 min-w-0 h-screen overflow-y-auto p-6 lg:p-8 space-y-6">
@@ -309,7 +333,9 @@ export function App() {
 
         {activeTab === "gaming" && <GamingView />}
 
-        {activeTab === "network" && <NetworkView />}
+        {activeTab === "network" && (
+          <NetworkView chassis={audit?.profile.os.chassis ?? "unknown"} />
+        )}
 
         {activeTab === "debloat" && <DebloatView />}
 
@@ -333,7 +359,10 @@ export function App() {
         <SupportReportModal onClose={() => setShowSupportModal(false)} />
       )}
       {showUpdateModal && (
-        <UpdateModal onClose={() => setShowUpdateModal(false)} />
+        <UpdateModal
+          initialInfo={updateInfo}
+          onClose={() => setShowUpdateModal(false)}
+        />
       )}
     </div>
   );

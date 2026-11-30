@@ -8,10 +8,15 @@ import type {
   DebloatScanState,
   DismCleanupResult,
   DnsBenchmarkResult,
+  DriverAuditSummary,
+  DriverBackupResult,
+  EssentialAppItem,
+  EssentialInstallResult,
   GamingBoostState,
+  LivePingSample,
   LiveTelemetry,
   NetworkAuditState,
-  PingNodeResult,
+  PingTestReport,
   QuickRadarPath,
   RepairCommandResult,
   SecurityCenterState,
@@ -21,6 +26,7 @@ import type {
   ThermalSnapshot,
   TweakActionResult,
   TweakItem,
+  WindowsUpdateDriverItem,
   WingetUpgradeItem,
   WingetUpgradeResult,
 } from "../types/system";
@@ -139,8 +145,28 @@ export async function getNetworkAudit(): Promise<NetworkAuditState> {
   return invoke<NetworkAuditState>("get_network_audit");
 }
 
-export async function runPingJitterTest(): Promise<PingNodeResult[]> {
-  return invoke<PingNodeResult[]>("run_ping_jitter_test");
+export async function runPingJitterTest(
+  customHost?: string | null
+): Promise<PingTestReport> {
+  return invoke<PingTestReport>("run_ping_jitter_test", {
+    customHost: customHost && customHost.trim().length > 0 ? customHost.trim() : null,
+  });
+}
+
+export async function pingSingleSample(host: string): Promise<LivePingSample> {
+  return invoke<LivePingSample>("ping_single_sample", { host });
+}
+
+export async function setEthernetEeeTweak(
+  interfaceAlias: string,
+  registryKeyword: string,
+  disableEee: boolean
+): Promise<string> {
+  return invoke<string>("set_ethernet_eee_tweak", {
+    interfaceAlias,
+    registryKeyword,
+    disableEee,
+  });
 }
 
 export async function runDnsBenchmark(): Promise<DnsBenchmarkResult[]> {
@@ -233,4 +259,30 @@ export async function downloadAndLaunchUpdate(downloadUrl: string): Promise<stri
 
 export async function openExternalUrl(url: string): Promise<void> {
   return invoke<void>("open_external_url", { url });
+}
+
+export async function scanInstalledDrivers(): Promise<DriverAuditSummary> {
+  return invoke<DriverAuditSummary>("scan_installed_drivers");
+}
+
+export async function checkWindowsUpdateDrivers(): Promise<WindowsUpdateDriverItem[]> {
+  return invoke<WindowsUpdateDriverItem[]>("check_windows_update_drivers");
+}
+
+export async function openWindowsOptionalUpdates(): Promise<void> {
+  return invoke<void>("open_windows_optional_updates");
+}
+
+export async function backupThirdPartyDrivers(): Promise<DriverBackupResult> {
+  return invoke<DriverBackupResult>("backup_third_party_drivers");
+}
+
+export async function listEssentialApps(): Promise<EssentialAppItem[]> {
+  return invoke<EssentialAppItem[]>("list_essential_apps");
+}
+
+export async function installEssentialApps(
+  wingetIds: string[]
+): Promise<EssentialInstallResult> {
+  return invoke<EssentialInstallResult>("install_essential_apps", { wingetIds });
 }

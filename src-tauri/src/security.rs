@@ -50,6 +50,11 @@ pub enum RollbackActionKind {
         package_name: String,
         winget_id: Option<String>,
     },
+    NicAdvancedProperty {
+        interface_alias: String,
+        registry_keyword: String,
+        previous_registry_value: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -303,6 +308,20 @@ fn execute_rollback_action(entry: &RollbackEntry) -> Result<(), String> {
                     package_name
                 ));
             }
+        }
+        RollbackActionKind::NicAdvancedProperty {
+            interface_alias,
+            registry_keyword,
+            previous_registry_value,
+        } => {
+            let alias = interface_alias.replace('\'', "''");
+            let kw = registry_keyword.replace('\'', "''");
+            let val = previous_registry_value.replace('\'', "''");
+            let script = format!(
+                "Set-NetAdapterAdvancedProperty -Name '{}' -RegistryKeyword '{}' -RegistryValue '{}' -ErrorAction Stop",
+                alias, kw, val
+            );
+            run_powershell(&script)?;
         }
     }
     Ok(())

@@ -4,15 +4,19 @@ import {
   ArrowUpCircle,
   CheckCircle2,
   Cpu,
+  Download,
   Loader2,
   Lock,
   PackageCheck,
+  PackagePlus,
   PackageX,
   RefreshCw,
   Shield,
   ShieldCheck,
 } from "lucide-react";
 import {
+  installEssentialApps,
+  listEssentialApps,
   listWingetUpgrades,
   removeBloatPackages,
   runWingetUpgrade,
@@ -22,11 +26,13 @@ import {
 import type {
   DebloatActionResult,
   DebloatScanState,
+  EssentialAppItem,
+  EssentialInstallResult,
   WingetUpgradeItem,
   WingetUpgradeResult,
 } from "../types/system";
 
-type SubTab = "debloat" | "oem" | "winget";
+type SubTab = "debloat" | "oem" | "winget" | "kit";
 
 const RED_LIST_BADGES = [
   "Microsoft Store",
@@ -52,6 +58,14 @@ export function DebloatView() {
   const [selectedUpgrades, setSelectedUpgrades] = useState<Record<string, boolean>>({});
   const [upgrading, setUpgrading] = useState(false);
   const [upgradeResult, setUpgradeResult] = useState<WingetUpgradeResult | null>(null);
+
+  // Kit PC Nueva state
+  const [essentials, setEssentials] = useState<EssentialAppItem[]>([]);
+  const [loadingEssentials, setLoadingEssentials] = useState(false);
+  const [essentialsLoadedOnce, setEssentialsLoadedOnce] = useState(false);
+  const [selectedEssentials, setSelectedEssentials] = useState<Record<string, boolean>>({});
+  const [installingEssentials, setInstallingEssentials] = useState(false);
+  const [essentialResult, setEssentialResult] = useState<EssentialInstallResult | null>(null);
 
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
@@ -89,6 +103,27 @@ export function DebloatView() {
     }
   }, []);
 
+  const loadEssentials = useCallback(async () => {
+    setLoadingEssentials(true);
+    setFeedback(null);
+    try {
+      const list = await listEssentialApps();
+      setEssentials(list);
+      setEssentialsLoadedOnce(true);
+      const sel: Record<string, boolean> = {};
+      for (const app of list) {
+        if (!app.installed && ["Discord.Discord", "7zip.7zip", "Microsoft.VCRedist.2015+.x64"].includes(app.wingetId)) {
+          sel[app.wingetId] = true;
+        }
+      }
+      setSelectedEssentials(sel);
+    } catch (err) {
+      setFeedback({ ok: false, msg: String(err) });
+    } finally {
+      setLoadingEssentials(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadDebloat();
   }, [loadDebloat]);
@@ -97,7 +132,10 @@ export function DebloatView() {
     if (subTab === "winget" && !upgradesLoadedOnce) {
       void loadWinget();
     }
-  }, [subTab, upgradesLoadedOnce, loadWinget]);
+    if (subTab === "kit" && !essentialsLoadedOnce) {
+      void loadEssentials();
+    }
+  }, [subTab, upgradesLoadedOnce, loadWinget, essentialsLoadedOnce, loadEssentials]);
 
   const installedSafe = scan?.safeItems.filter((i) => i.installed) ?? [];
   const installedOptional = scan?.optionalItems.filter((i) => i.installed) ?? [];
@@ -153,6 +191,25 @@ export function DebloatView() {
     }
   };
 
+  const handleInstallEssentials = async () => {
+    const ids = essentials
+      .filter((a) => !a.installed && selectedEssentials[a.wingetId])
+      .map((a) => a.wingetId);
+    if (ids.length === 0 || installingEssentials) return;
+    setInstallingEssentials(true);
+    setFeedback(null);
+    setEssentialResult(null);
+    try {
+      const res = await installEssentialApps(ids);
+      setEssentialResult(res);
+      await loadEssentials();
+    } catch (err) {
+      setFeedback({ ok: false, msg: String(err) });
+    } finally {
+      setInstallingEssentials(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Subtabs */}
@@ -162,6 +219,7 @@ export function DebloatView() {
             ["debloat", "Debloater Quirúrgico (Nivel 1 & 2)", PackageX],
             ["oem", `Detector OEM & Antivirus (${scan?.oemItems.length ?? 0})`, Cpu],
             ["winget", "Actualizador Silencioso (winget)", ArrowUpCircle],
+            ["kit", "Kit PC Nueva (winget)", PackagePlus],
           ] as const
         ).map(([id, label, Icon]) => (
           <button
@@ -499,6 +557,127 @@ export function DebloatView() {
                     <span className="text-zinc-500 mx-1.5">→</span>
                     <span className="text-emerald-300 font-bold">{u.availableVersion}</span>
                   </div>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SUBTAB 4: KIT PC NUEVA (WINGET) */}
+      {subTab === "kit" && (
+        <div className="glass-panel rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <PackagePlus className="w-4 h-4 text-cyan-400" />
+                Kit PC Recién Formateada (Instalación Limpia vía winget)
+              </h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Instalá tus programas esenciales desde los repositorios oficiales de Microsoft winget sin bajar instaladores web llenos de barras o bloatware.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                disabled={loadingEssentials || installingEssentials}
+                onClick={() => void loadEssentials()}
+                className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 text-xs font-medium border border-white/10 flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingEssentials ? "animate-spin" : ""}`} />
+                Re-verificar
+              </button>
+              <button
+                disabled={loadingEssentials || installingEssentials}
+                onClick={() => {
+                  const sel: Record<string, boolean> = {};
+                  for (const a of essentials) {
+                    if (!a.installed) sel[a.wingetId] = true;
+                  }
+                  setSelectedEssentials(sel);
+                }}
+                className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 text-xs font-medium border border-white/10 cursor-pointer"
+              >
+                Seleccionar faltantes
+              </button>
+              <button
+                disabled={
+                  installingEssentials ||
+                  essentials.filter((a) => !a.installed && selectedEssentials[a.wingetId]).length === 0
+                }
+                onClick={() => void handleInstallEssentials()}
+                className="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                {installingEssentials ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                {installingEssentials
+                  ? "Instalando..."
+                  : `Instalar seleccionados (${
+                      essentials.filter((a) => !a.installed && selectedEssentials[a.wingetId]).length
+                    })`}
+              </button>
+            </div>
+          </div>
+
+          {essentialResult && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100">
+              {essentialResult.summary}
+            </div>
+          )}
+
+          {loadingEssentials ? (
+            <div className="py-10 flex items-center justify-center gap-2 text-xs text-zinc-400">
+              <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
+              Detectando programas esenciales instalados...
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {essentials.map((app) => (
+                <label
+                  key={app.wingetId}
+                  className={`rounded-xl border p-3.5 flex items-start justify-between gap-3 text-xs transition-colors ${
+                    app.installed
+                      ? "bg-emerald-500/[0.04] border-emerald-500/20 cursor-default"
+                      : "bg-white/[0.02] border-white/8 hover:border-cyan-500/30 cursor-pointer"
+                  }`}
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    {app.installed ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
+                    ) : (
+                      <input
+                        type="checkbox"
+                        checked={!!selectedEssentials[app.wingetId]}
+                        onChange={(e) =>
+                          setSelectedEssentials((prev) => ({
+                            ...prev,
+                            [app.wingetId]: e.target.checked,
+                          }))
+                        }
+                        className="mt-0.5 accent-cyan-400 w-4 h-4 shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-white">{app.name}</span>
+                        <span className="text-[10px] px-2 py-0.5 rounded bg-white/5 text-zinc-300 border border-white/10">
+                          {app.category}
+                        </span>
+                      </div>
+                      <p className="text-zinc-400">{app.description}</p>
+                      <span className="text-[10px] font-mono text-zinc-500 block">
+                        {app.wingetId}
+                      </span>
+                    </div>
+                  </div>
+                  {app.installed && (
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 font-semibold shrink-0">
+                      Ya instalada
+                    </span>
+                  )}
                 </label>
               ))}
             </div>

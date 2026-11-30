@@ -3,13 +3,19 @@ use crate::cleaner::{
     self, CleanExecutionResult, CleanScanSummary, DismCleanupResult, SpaceRadarResult,
 };
 use crate::debloat::{
-    self, DebloatActionResult, DebloatScanState, WingetUpgradeItem, WingetUpgradeResult,
+    self, DebloatActionResult, DebloatScanState, EssentialAppItem, EssentialInstallResult,
+    WingetUpgradeItem, WingetUpgradeResult,
+};
+use crate::drivers::{
+    self, DriverAuditSummary, DriverBackupResult, DriverStatus, WindowsUpdateDriverItem,
 };
 use crate::gaming::{self, GamingBoostState, StartupItem};
 use crate::hardware::collect_system_profile;
 use crate::maintenance::{self, CrashDoctorReport, RepairCommandResult};
 use crate::models::{ChassisType, LiveTelemetry, SystemAuditResponse, TopProcessInfo};
-use crate::network::{self, DnsBenchmarkResult, NetworkAuditState, PingNodeResult};
+use crate::network::{
+    self, DnsBenchmarkResult, LivePingSample, NetworkAuditState, PingTestReport,
+};
 use crate::powershell::run_powershell;
 use crate::security::{self, SecurityCenterState};
 use crate::thermals::{self, ThermalSnapshot};
@@ -233,7 +239,7 @@ pub fn get_live_telemetry(state: State<'_, AppState>) -> Result<LiveTelemetry, S
 pub async fn generate_support_report(state: State<'_, AppState>) -> Result<String, String> {
     let audit = get_system_audit(false, state).await?;
 
-    let events_text = tokio::task::spawn_blocking(|| {
+    let (events_text, net_summary, drivers_summary) = tokio::task::spawn_blocking(|| {
         let script = r#"
 $ErrorActionPreference = 'SilentlyContinue'
 $events = Get-WinEvent -FilterHashtable @{LogName='System','Application'; Level=1,2; StartTime=(Get-Date).AddDays(-3)} -MaxEvents 8
@@ -245,10 +251,82 @@ $lines = $events | ForEach-Object {
 }
 $lines -join "`n"
 "#;
-        run_powershell(script).unwrap_or_else(|_| "No se pudo consultar el Visor de Eventos.".to_string())
+        let ev = run_powershell(script)
+            .unwrap_or_else(|_| "No se pudo consultar el Visor de Eventos.".to_string());
+
+        let net_str = match network::get_network_audit() {
+            Ok(net) => {
+                let adapter_desc = net
+                    .primary_adapter
+                    .as_ref()
+                    .map(|a| {
+                        format!(
+                            "{} ({}, {} Mbps, DNS: {})",
+                            a.name,
+                            a.media_type,
+                            a.link_speed_mbps,
+                            if a.current_dns.is_empty() {
+                                "DHCP".to_string()
+                            } else {
+                                a.current_dns.join(", ")
+                            }
+                        )
+                    })
+                    .unwrap_or_else(|| "Sin adaptador activo".to_string());
+                let gw = net.default_gateway_ip.unwrap_or_else(|| "N/D".to_string());
+                format!(
+                    "- Adaptador: {}\n- Gateway: {} | 100Mbps Trap: {} | WiFi 2.4G Trap: {} | VPNs: {}",
+                    adapter_desc,
+                    gw,
+                    if net.ethernet_100mbps_trap { "SI" } else { "NO" },
+                    if net.wifi_24ghz_trap { "SI" } else { "NO" },
+                    if net.active_vpn_names.is_empty() {
+                        "Ninguna".to_string()
+                    } else {
+                        net.active_vpn_names.join(", ")
+                    }
+                )
+            }
+            Err(_) => "No se pudo consultar el adaptador de red.".to_string(),
+        };
+
+        let drv_str = match drivers::scan_installed_key_drivers() {
+            Ok(drv) => {
+                let key_lines = drv
+                    .drivers
+                    .iter()
+                    .filter(|d| {
+                        d.category == "GPU"
+                            || d.category == "Red (Ethernet/Wi-Fi)"
+                            || d.status == DriverStatus::Outdated
+                    })
+                    .take(6)
+                    .map(|d| {
+                        format!(
+                            "- [{}] {} · v{} ({})",
+                            d.category, d.device_name, d.version, d.driver_date
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                format!(
+                    "Total analizados: {} | Desactualizados: {} | Envejecidos: {}\n{}",
+                    drv.total_scanned, drv.outdated_count, drv.aging_count, key_lines
+                )
+            }
+            Err(_) => "No se pudo consultar inventario de drivers.".to_string(),
+        };
+
+        (ev, net_str, drv_str)
     })
     .await
-    .unwrap_or_else(|_| "No se pudo consultar el Visor de Eventos.".to_string());
+    .unwrap_or_else(|_| {
+        (
+            "No se pudo consultar el Visor de Eventos.".to_string(),
+            "N/D".to_string(),
+            "N/D".to_string(),
+        )
+    });
 
     let p = &audit.profile;
     let gpus_str = if p.gpus.is_empty() {
@@ -312,7 +390,7 @@ $lines -join "`n"
     };
 
     let report = format!(
-        "```markdown\n# TunigPulse — Reporte de Diagnóstico (Score: {}/100)\nFecha: {} | OS: {} (Build {}) | Uptime: {:.1}h\n\n## Hardware\n- CPU: {} ({}C/{}T)\n- GPU: {}\n- RAM: {:.0} GB {} @ {} MT/s ({})\n- Monitores: {}\n- Energía: {} | GameMode: {} | GameDVR: {}\n\n## Discos\n{}\n\n## Hallazgos de Auditoría\n{}\n\n## Últimos Minidumps (BSOD)\n{}\n\n## Eventos Críticos / Errores (Últimos 3 días)\n{}\n```",
+        "```markdown\n# TunigPulse — Reporte de Diagnóstico (Score: {}/100)\nFecha: {} | OS: {} (Build {}) | Uptime: {:.1}h\n\n## Hardware\n- CPU: {} ({}C/{}T)\n- GPU: {}\n- RAM: {:.0} GB {} @ {} MT/s ({})\n- Monitores: {}\n- Energía: {} | GameMode: {} | GameDVR: {}\n\n## Red y Adaptador\n{}\n\n## Drivers Clave\n{}\n\n## Discos\n{}\n\n## Hallazgos de Auditoría\n{}\n\n## Últimos Minidumps (BSOD)\n{}\n\n## Eventos Críticos / Errores (Últimos 3 días)\n{}\n```",
         audit.health_score,
         p.scanned_at,
         p.os.os_version,
@@ -330,6 +408,8 @@ $lines -join "`n"
         p.power_and_gaming.active_plan_name,
         if p.power_and_gaming.game_mode_enabled { "ON" } else { "OFF" },
         if p.power_and_gaming.game_dvr_background_recording { "ON" } else { "OFF" },
+        net_summary,
+        drivers_summary,
         disks_str,
         findings_str,
         minidumps_str,
@@ -547,10 +627,35 @@ pub async fn get_network_audit() -> Result<NetworkAuditState, String> {
 }
 
 #[tauri::command]
-pub async fn run_ping_jitter_test() -> Result<Vec<PingNodeResult>, String> {
-    tokio::task::spawn_blocking(network::run_ping_jitter_test)
+pub async fn run_ping_jitter_test(custom_host: Option<String>) -> Result<PingTestReport, String> {
+    tokio::task::spawn_blocking(move || network::run_ping_jitter_test(custom_host))
         .await
         .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+pub async fn ping_single_sample(host: String) -> Result<LivePingSample, String> {
+    tokio::task::spawn_blocking(move || network::ping_single_sample(host))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+pub async fn set_ethernet_eee_tweak(
+    interface_alias: String,
+    registry_keyword: String,
+    disable_eee: bool,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let chassis = match get_system_audit(false, state).await {
+        Ok(audit) => audit.profile.os.chassis,
+        Err(_) => ChassisType::Unknown,
+    };
+    tokio::task::spawn_blocking(move || {
+        network::set_ethernet_eee_tweak(chassis, interface_alias, registry_keyword, disable_eee)
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
@@ -726,4 +831,46 @@ pub async fn download_and_launch_update(download_url: String) -> Result<String, 
 #[tauri::command]
 pub fn open_external_url(url: String) -> Result<(), String> {
     updater::open_external_url(&url)
+}
+
+#[tauri::command]
+pub async fn scan_installed_drivers() -> Result<DriverAuditSummary, String> {
+    tokio::task::spawn_blocking(drivers::scan_installed_key_drivers)
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+pub async fn check_windows_update_drivers() -> Result<Vec<WindowsUpdateDriverItem>, String> {
+    tokio::task::spawn_blocking(drivers::check_windows_update_drivers)
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+pub fn open_windows_optional_updates() -> Result<(), String> {
+    drivers::open_windows_optional_updates()
+}
+
+#[tauri::command]
+pub async fn backup_third_party_drivers() -> Result<DriverBackupResult, String> {
+    tokio::task::spawn_blocking(drivers::backup_third_party_drivers)
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+pub async fn list_essential_apps() -> Result<Vec<EssentialAppItem>, String> {
+    tokio::task::spawn_blocking(debloat::list_essential_apps)
+        .await
+        .map_err(|e| format!("Task join error: {}", e))
+}
+
+#[tauri::command]
+pub async fn install_essential_apps(
+    winget_ids: Vec<String>,
+) -> Result<EssentialInstallResult, String> {
+    tokio::task::spawn_blocking(move || debloat::install_essential_apps(winget_ids))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
 }

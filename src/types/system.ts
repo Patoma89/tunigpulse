@@ -397,11 +397,16 @@ export interface NetworkAuditState {
   primaryAdapter: NetworkAdapterInfo | null;
   adapters: NetworkAdapterInfo[];
   activeVpnNames: string[];
+  defaultGatewayIp: string | null;
   ethernet100mbpsTrap: boolean;
   wifi24ghzTrap: boolean;
   throttlingDisabled: boolean;
   hasThrottlingRollback: boolean;
   hasDnsRollback: boolean;
+  eeeRegistryKeyword: string | null;
+  eeeDisplayName: string | null;
+  eeeEnabled: boolean | null;
+  hasEeeRollback: boolean;
 }
 
 export interface PingNodeResult {
@@ -416,6 +421,25 @@ export interface PingNodeResult {
   reachable: boolean;
 }
 
+export interface NetworkDiagnosis {
+  verdict: string;
+  severity: "optimal" | "warning" | "critical";
+  summary: string;
+  recommendation: string;
+}
+
+export interface PingTestReport {
+  nodes: PingNodeResult[];
+  diagnosis: NetworkDiagnosis;
+}
+
+export interface LivePingSample {
+  host: string;
+  rttMs: number | null;
+  reachable: boolean;
+  timestamp: string;
+}
+
 export interface DnsBenchmarkResult {
   providerName: string;
   primaryIp: string;
@@ -423,6 +447,8 @@ export interface DnsBenchmarkResult {
   avgQueryMs: number | null;
   reachable: boolean;
   isCurrent: boolean;
+  useCase: string;
+  isIspCurrent: boolean;
 }
 
 export type BloatTier = "safeBloat" | "optionalApp" | "oemDetected";
@@ -545,4 +571,56 @@ export interface AppUpdateInfo {
   installerUrl: string | null;
   releaseNotes: string;
   publishedAt: string;
+}
+
+export type DriverStatus = "optimal" | "aging" | "outdated" | "unknown";
+
+export interface InstalledDriverEntry {
+  deviceName: string;
+  category: string;
+  provider: string;
+  version: string;
+  driverDate: string;
+  ageMonths: number | null;
+  status: DriverStatus;
+  statusNote: string;
+  vendorUrl: string | null;
+  vendorLabel: string | null;
+}
+
+export interface DriverAuditSummary {
+  scannedAt: string;
+  totalScanned: number;
+  outdatedCount: number;
+  agingCount: number;
+  drivers: InstalledDriverEntry[];
+}
+
+export interface WindowsUpdateDriverItem {
+  title: string;
+  driverModel: string;
+  driverClass: string;
+  driverVerDate: string;
+  sizeMb: number;
+  isMandatory: boolean;
+}
+
+export interface DriverBackupResult {
+  backupDir: string;
+  exportedCount: number;
+  message: string;
+}
+
+export interface EssentialAppItem {
+  wingetId: string;
+  name: string;
+  category: string;
+  description: string;
+  installed: boolean;
+}
+
+export interface EssentialInstallResult {
+  installedIds: string[];
+  failedIds: string[];
+  summary: string;
 }

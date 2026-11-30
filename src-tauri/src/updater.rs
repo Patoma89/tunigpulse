@@ -116,12 +116,23 @@ Write-Output $dest
     Ok(format!("Instalador descargado e iniciado desde {}", path))
 }
 
+pub fn is_allowed_external_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    const ALLOWED_PREFIXES: &[&str] = &[
+        "https://github.com/Patoma89/tunigpulse",
+        "https://patoma89.github.io/tunigpulse",
+        "https://www.nvidia.com/",
+        "https://www.amd.com/",
+        "https://www.intel.com/",
+        "https://www.realtek.com/",
+    ];
+    ALLOWED_PREFIXES.iter().any(|prefix| trimmed.starts_with(prefix))
+}
+
 pub fn open_external_url(url: &str) -> Result<(), String> {
     let trimmed = url.trim();
-    if !trimmed.starts_with("https://github.com/Patoma89/tunigpulse")
-        && !trimmed.starts_with("https://patoma89.github.io/tunigpulse")
-    {
-        return Err("Solo se permite abrir enlaces oficiales de TunigPulse.".to_string());
+    if !is_allowed_external_url(trimmed) {
+        return Err("Solo se permite abrir enlaces oficiales de TunigPulse o fabricantes de hardware verificados.".to_string());
     }
     let escaped = trimmed.replace('\'', "''");
     run_powershell(&format!("Start-Process '{}'", escaped))?;
@@ -152,5 +163,16 @@ mod tests {
         assert!(!is_valid_update_download_url(
             "https://github.com/Patoma89/tunigpulse/releases/download/v1.1.0/script.ps1"
         ));
+    }
+
+    #[test]
+    fn external_url_guard_allows_official_vendors_only() {
+        assert!(is_allowed_external_url("https://github.com/Patoma89/tunigpulse/releases"));
+        assert!(is_allowed_external_url("https://www.nvidia.com/en-us/geforce/drivers/"));
+        assert!(is_allowed_external_url("https://www.amd.com/en/support/download/drivers.html"));
+        assert!(is_allowed_external_url("https://www.intel.com/content/www/us/en/download-center/home.html"));
+        assert!(is_allowed_external_url("https://www.realtek.com/Download/List?cate_id=584"));
+        assert!(!is_allowed_external_url("https://untrusted.example.com/driver.exe"));
+        assert!(!is_allowed_external_url("http://www.nvidia.com/"));
     }
 }

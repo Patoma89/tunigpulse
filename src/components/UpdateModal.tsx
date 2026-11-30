@@ -16,12 +16,13 @@ import {
 import type { AppUpdateInfo } from "../types/system";
 
 interface UpdateModalProps {
+  initialInfo?: AppUpdateInfo | null;
   onClose: () => void;
 }
 
-export function UpdateModal({ onClose }: UpdateModalProps) {
-  const [info, setInfo] = useState<AppUpdateInfo | null>(null);
-  const [loading, setLoading] = useState(true);
+export function UpdateModal({ initialInfo, onClose }: UpdateModalProps) {
+  const [info, setInfo] = useState<AppUpdateInfo | null>(initialInfo ?? null);
+  const [loading, setLoading] = useState(!initialInfo);
   const [downloading, setDownloading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -40,8 +41,10 @@ export function UpdateModal({ onClose }: UpdateModalProps) {
   };
 
   useEffect(() => {
-    void checkNow();
-  }, []);
+    if (!initialInfo) {
+      void checkNow();
+    }
+  }, [initialInfo]);
 
   const handleInstall = async () => {
     if (!info?.installerUrl || downloading) return;

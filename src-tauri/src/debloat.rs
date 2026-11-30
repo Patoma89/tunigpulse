@@ -76,6 +76,105 @@ pub struct WingetUpgradeResult {
     pub output_summary: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EssentialAppItem {
+    pub winget_id: String,
+    pub name: String,
+    pub category: String,
+    pub description: String,
+    pub installed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EssentialInstallResult {
+    pub installed_ids: Vec<String>,
+    pub failed_ids: Vec<String>,
+    pub summary: String,
+}
+
+struct EssentialAppSpec {
+    winget_id: &'static str,
+    name: &'static str,
+    category: &'static str,
+    description: &'static str,
+    match_needle: &'static str,
+}
+
+const CURATED_ESSENTIALS: &[EssentialAppSpec] = &[
+    EssentialAppSpec {
+        winget_id: "Discord.Discord",
+        name: "Discord",
+        category: "Comunicación",
+        description: "Chat de voz, pantalla compartida y servidores.",
+        match_needle: "discord",
+    },
+    EssentialAppSpec {
+        winget_id: "Valve.Steam",
+        name: "Steam",
+        category: "Gaming",
+        description: "Plataforma principal de juegos en PC.",
+        match_needle: "steam",
+    },
+    EssentialAppSpec {
+        winget_id: "OBSProject.OBSStudio",
+        name: "OBS Studio",
+        category: "Streaming",
+        description: "Grabación de gameplay y transmisión sin bloat.",
+        match_needle: "obs studio",
+    },
+    EssentialAppSpec {
+        winget_id: "7zip.7zip",
+        name: "7-Zip",
+        category: "Utilidad",
+        description: "Descompresor liviano y open-source (.zip, .rar, .7z).",
+        match_needle: "7-zip",
+    },
+    EssentialAppSpec {
+        winget_id: "VideoLAN.VLC",
+        name: "VLC Media Player",
+        category: "Multimedia",
+        description: "Reproductor universal que abre cualquier formato de video.",
+        match_needle: "vlc media player",
+    },
+    EssentialAppSpec {
+        winget_id: "Microsoft.VCRedist.2015+.x64",
+        name: "Visual C++ 2015–2022 (x64)",
+        category: "Runtime",
+        description: "Librería obligatoria para evitar errores de DLL al abrir juegos.",
+        match_needle: "visual c++ 2015",
+    },
+    EssentialAppSpec {
+        winget_id: "ShareX.ShareX",
+        name: "ShareX",
+        category: "Capturas",
+        description: "Capturas de pantalla, GIFs rápidos y recortes.",
+        match_needle: "sharex",
+    },
+    EssentialAppSpec {
+        winget_id: "Rem0o.FanControl",
+        name: "FanControl",
+        category: "Hardware",
+        description: "Control liviano de curvas de ventiladores sin suites pesadas OEM.",
+        match_needle: "fancontrol",
+    },
+    EssentialAppSpec {
+        winget_id: "LibreHardwareMonitor.LibreHardwareMonitor",
+        name: "LibreHardwareMonitor",
+        category: "Sensores",
+        description: "Lectura WMI detallada de temperaturas CPU/VRM compatible con TunigPulse.",
+        match_needle: "librehardwaremonitor",
+    },
+    EssentialAppSpec {
+        winget_id: "Notepad++.Notepad++",
+        name: "Notepad++",
+        category: "Utilidad",
+        description: "Editor de texto y configs rápido sin telemetría.",
+        match_needle: "notepad++",
+    },
+];
+
 struct CuratedBloatSpec {
     id: &'static str,
     package_name: &'static str,
@@ -805,6 +904,85 @@ pub fn run_winget_upgrade(app_ids: Vec<String>) -> Result<WingetUpgradeResult, S
     })
 }
 
+pub fn is_allowed_essential_winget_id(id: &str) -> bool {
+    CURATED_ESSENTIALS.iter().any(|e| e.winget_id == id)
+}
+
+pub fn list_essential_apps() -> Vec<EssentialAppItem> {
+    let win32_lower: Vec<String> = installed_win32_display_names()
+        .into_iter()
+        .map(|s| s.to_lowercase())
+        .collect();
+    let discord_dir_exists = std::env::var("LOCALAPPDATA")
+        .map(|p| Path::new(&p).join("Discord").exists())
+        .unwrap_or(false);
+
+    CURATED_ESSENTIALS
+        .iter()
+        .map(|spec| {
+            let mut installed = win32_lower
+                .iter()
+                .any(|n| n.contains(spec.match_needle));
+            if !installed && spec.winget_id == "Discord.Discord" && discord_dir_exists {
+                installed = true;
+            }
+            EssentialAppItem {
+                winget_id: spec.winget_id.to_string(),
+                name: spec.name.to_string(),
+                category: spec.category.to_string(),
+                description: spec.description.to_string(),
+                installed,
+            }
+        })
+        .collect()
+}
+
+pub fn install_essential_apps(winget_ids: Vec<String>) -> Result<EssentialInstallResult, String> {
+    let mut installed_ids = Vec::new();
+    let mut failed_ids = Vec::new();
+
+    for id in winget_ids {
+        if !is_allowed_essential_winget_id(&id) {
+            failed_ids.push(id);
+            continue;
+        }
+        let out = Command::new("winget")
+            .args([
+                "install",
+                "--id",
+                &id,
+                "--exact",
+                "--silent",
+                "--accept-package-agreements",
+                "--accept-source-agreements",
+                "--disable-interactivity",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+
+        match out {
+            Ok(o) if o.status.success() => installed_ids.push(id),
+            _ => failed_ids.push(id),
+        }
+    }
+
+    let summary = format!(
+        "{} app(s) instalada(s) vía winget{}.",
+        installed_ids.len(),
+        if failed_ids.is_empty() {
+            String::new()
+        } else {
+            format!(", {} fallida(s) o ya instalada(s)", failed_ids.len())
+        }
+    );
+
+    Ok(EssentialInstallResult {
+        installed_ids,
+        failed_ids,
+        summary,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -838,5 +1016,13 @@ Algun Programa Raro              Foo.Bar                Desconocido 1.2.0     wi
         assert_eq!(parsed[1].id, "7zip.7zip");
         assert_eq!(parsed[1].installed_version, "< 24.08");
         assert_eq!(parsed[1].available_version, "24.09");
+    }
+
+    #[test]
+    fn essential_apps_allowlist_rejects_unknown_ids() {
+        assert!(is_allowed_essential_winget_id("Discord.Discord"));
+        assert!(is_allowed_essential_winget_id("Microsoft.VCRedist.2015+.x64"));
+        assert!(!is_allowed_essential_winget_id("Random.Malware.App"));
+        assert!(!is_allowed_essential_winget_id("Discord.Discord && calc.exe"));
     }
 }

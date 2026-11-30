@@ -25,6 +25,7 @@ interface SidebarProps {
   skinId: SkinId;
   onChangeSkin: (id: SkinId) => void;
   onOpenUpdates: () => void;
+  availableUpdateVersion?: string | null;
 }
 
 interface NavItem {
@@ -42,7 +43,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "gaming", label: "Modo Juego & Inicio", icon: Gamepad2 },
   { id: "network", label: "Red & Latencia", icon: Wifi },
   { id: "debloat", label: "Debloater Quirúrgico", icon: PackageX },
-  { id: "maintenance", label: "Doctor & Reparación", icon: Stethoscope },
+  { id: "maintenance", label: "Doctor & Drivers", icon: Stethoscope },
   { id: "security", label: "Centro de Seguridad", icon: ShieldCheck },
 ];
 
@@ -55,6 +56,7 @@ export function Sidebar({
   skinId,
   onChangeSkin,
   onOpenUpdates,
+  availableUpdateVersion,
 }: SidebarProps) {
   const currentSkin = getSkinById(skinId);
 
@@ -184,15 +186,24 @@ export function Sidebar({
                   {isAdmin ? "Admin" : "Estándar"}
                 </span>
               )}
-              <span className="text-cyan-400/80">v1.1.0</span>
+              <span className="text-cyan-400/80">v1.2.0</span>
             </span>
           </div>
           <button
             onClick={onOpenUpdates}
-            className="w-full py-1.5 px-2.5 rounded-lg bg-white/5 hover:bg-cyan-500/15 text-zinc-300 hover:text-cyan-200 border border-white/8 hover:border-cyan-500/30 text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer border ${
+              availableUpdateVersion
+                ? "bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border-cyan-400/40 shadow-sm"
+                : "bg-white/5 hover:bg-cyan-500/15 text-zinc-300 hover:text-cyan-200 border-white/8 hover:border-cyan-500/30"
+            }`}
           >
-            <ArrowDownToLine className="w-3.5 h-3.5 text-cyan-400" />
-            Buscar actualización
+            {availableUpdateVersion && (
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+            )}
+            <ArrowDownToLine className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+            {availableUpdateVersion
+              ? `¡v${availableUpdateVersion} disponible!`
+              : "Buscar actualización"}
           </button>
         </div>
       </div>
