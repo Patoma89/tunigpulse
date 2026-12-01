@@ -1,6 +1,13 @@
 use crate::powershell::run_powershell;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::Read;
+use std::os::windows::process::CommandExt;
+use std::path::Path;
+use std::process::Command;
 
+const CREATE_NO_WINDOW: u32 = 0x08000000;
 const GITHUB_API_LATEST: &str = "https://api.github.com/repos/Patoma89/tunigpulse/releases/latest";
 const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/Patoma89/tunigpulse/releases/download/";
 
@@ -12,8 +19,68 @@ pub struct AppUpdateInfo {
     pub update_available: bool,
     pub release_url: String,
     pub installer_url: Option<String>,
+    pub expected_sha256: Option<String>,
     pub release_notes: String,
     pub published_at: String,
+}
+
+fn find_sha256_token(text: &str) -> Option<String> {
+    for token in text.split(|c: char| !c.is_ascii_hexdigit()) {
+        if token.len() == 64 {
+            return Some(token.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+pub fn extract_sha256_for_asset(release_notes: &str, installer_url: Option<&str>) -> Option<String> {
+    let asset_name = installer_url
+        .and_then(|u| u.rsplit('/').next())
+        .map(|s| s.to_lowercase());
+
+    // Prefer lines mentioning the exact setup asset or "setup.exe"
+    for line in release_notes.lines() {
+        let lower = line.to_lowercase();
+        let matches_asset = asset_name
+            .as_deref()
+            .map(|name| lower.contains(name))
+            .unwrap_or(false)
+            || lower.contains("setup.exe");
+        if matches_asset {
+            if let Some(hash) = find_sha256_token(line) {
+                return Some(hash);
+            }
+        }
+    }
+
+    // Fallback: if there is a single standalone 64-hex token in the notes
+    let all_hashes: Vec<String> = release_notes
+        .split(|c: char| !c.is_ascii_hexdigit())
+        .filter(|t| t.len() == 64)
+        .map(|t| t.to_ascii_lowercase())
+        .collect();
+    if all_hashes.len() == 1 {
+        return all_hashes.into_iter().next();
+    }
+    None
+}
+
+pub fn compute_file_sha256(path: &Path) -> Result<String, String> {
+    let mut file =
+        File::open(path).map_err(|e| format!("No se pudo abrir archivo para SHA-256: {}", e))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 65_536];
+    loop {
+        let n = file
+            .read(&mut buf)
+            .map_err(|e| format!("Error leyendo archivo para SHA-256: {}", e))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let digest = hasher.finalize();
+    Ok(digest.iter().map(|b| format!("{:02x}", b)).collect())
 }
 
 pub fn parse_semver(v: &str) -> (u32, u32, u32) {
@@ -82,6 +149,9 @@ if (-not $setupAsset) {{
         .take(10)
         .collect::<String>();
 
+    let notes = payload.body.unwrap_or_default();
+    let expected_sha256 = extract_sha256_for_asset(&notes, payload.installer_url.as_deref());
+
     Ok(AppUpdateInfo {
         current_version,
         latest_version: latest_clean,
@@ -90,30 +160,66 @@ if (-not $setupAsset) {{
             .html_url
             .unwrap_or_else(|| "https://github.com/Patoma89/tunigpulse/releases".to_string()),
         installer_url: payload.installer_url,
-        release_notes: payload.body.unwrap_or_default(),
+        expected_sha256,
+        release_notes: notes,
         published_at: published,
     })
 }
 
-pub fn download_and_launch_update(download_url: &str) -> Result<String, String> {
+pub fn download_and_launch_update(
+    download_url: &str,
+    expected_sha256: Option<&str>,
+) -> Result<String, String> {
     if !is_valid_update_download_url(download_url) {
         return Err("URL de actualización bloqueada: solo se permiten instaladores oficiales de Patoma89/tunigpulse.".to_string());
     }
 
-    let escaped = download_url.replace('\'', "''");
+    let dest = std::env::temp_dir().join("TunigPulse-Setup-Update.exe");
+    let dest_str = dest.to_string_lossy().to_string();
+    let escaped_url = download_url.replace('\'', "''");
+    let escaped_dest = dest_str.replace('\'', "''");
     let script = format!(
         r#"
 $ErrorActionPreference = 'Stop'
-$dest = Join-Path $env:TEMP 'TunigPulse-Setup-Update.exe'
-Invoke-WebRequest -Uri '{}' -OutFile $dest -UseBasicParsing -TimeoutSec 60
-Start-Process -FilePath $dest
-Write-Output $dest
+Invoke-WebRequest -Uri '{}' -OutFile '{}' -UseBasicParsing -TimeoutSec 90
+Write-Output '{}'
 "#,
-        escaped
+        escaped_url, escaped_dest, escaped_dest
     );
 
-    let path = run_powershell(&script)?;
-    Ok(format!("Instalador descargado e iniciado desde {}", path))
+    run_powershell(&script)?;
+
+    let actual_sha = compute_file_sha256(&dest)?;
+    let verified = if let Some(exp) = expected_sha256.map(|s| s.trim()).filter(|s| s.len() == 64) {
+        if !actual_sha.eq_ignore_ascii_case(exp) {
+            let _ = fs::remove_file(&dest);
+            return Err(format!(
+                "Verificación SHA-256 fallida: esperado {}..., obtenido {}.... Archivo eliminado por seguridad.",
+                &exp[..12],
+                &actual_sha[..12]
+            ));
+        }
+        true
+    } else {
+        false
+    };
+
+    Command::new(&dest)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| format!("Descargado, pero no se pudo iniciar el instalador: {}", e))?;
+
+    if verified {
+        Ok(format!(
+            "Instalador verificado con SHA-256 ({}...) e iniciado. Cerrando TunigPulse para completar actualización.",
+            &actual_sha[..12]
+        ))
+    } else {
+        Ok(format!(
+            "Instalador descargado (SHA-256: {}...) e iniciado. Cerrando TunigPulse para completar actualización.",
+            &actual_sha[..12]
+        ))
+    }
 }
 
 pub fn is_allowed_external_url(url: &str) -> bool {
@@ -174,5 +280,31 @@ mod tests {
         assert!(is_allowed_external_url("https://www.realtek.com/Download/List?cate_id=584"));
         assert!(!is_allowed_external_url("https://untrusted.example.com/driver.exe"));
         assert!(!is_allowed_external_url("http://www.nvidia.com/"));
+    }
+
+    #[test]
+    fn sha256_extraction_and_file_hashing_work() {
+        let notes = r#"
+### Checksums (SHA-256)
+- `TunigPulse_1.3.0_x64-setup.exe`: `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`
+- `tunigpulse-portable.exe`: `0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef`
+"#;
+        let extracted = extract_sha256_for_asset(
+            notes,
+            Some("https://github.com/Patoma89/tunigpulse/releases/download/v1.3.0/TunigPulse_1.3.0_x64-setup.exe"),
+        );
+        assert_eq!(
+            extracted.as_deref(),
+            Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        );
+
+        let tmp = std::env::temp_dir().join("tunigpulse_sha_test.bin");
+        fs::write(&tmp, b"").unwrap();
+        let empty_sha = compute_file_sha256(&tmp).unwrap();
+        assert_eq!(
+            empty_sha,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        let _ = fs::remove_file(&tmp);
     }
 }

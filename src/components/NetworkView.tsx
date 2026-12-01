@@ -32,6 +32,7 @@ import type {
   NetworkAuditState,
   PingTestReport,
 } from "../types/system";
+import { InteractiveChart } from "./InteractiveChart";
 
 interface NetworkViewProps {
   chassis: ChassisType;
@@ -577,54 +578,25 @@ export function NetworkView({ chassis, isAdmin }: NetworkViewProps) {
               </div>
             )}
 
-            <div className="rounded-xl bg-[#070a0f] border border-white/8 p-3">
-              <svg viewBox="0 0 600 120" className="w-full h-28 overflow-visible">
-                {(() => {
-                  const vals = liveSamples.map((s) => s.rttMs ?? 0);
-                  const maxVal = Math.max(25, ...vals, 10);
-                  const stepX = 580 / 29;
-                  const pts = liveSamples
-                    .map((s, idx) => {
-                      const x = 10 + idx * stepX;
-                      const y = s.rttMs !== null ? 105 - (s.rttMs / maxVal) * 90 : 105;
-                      return `${x.toFixed(1)},${y.toFixed(1)}`;
-                    })
-                    .join(" ");
-
-                  return (
-                    <>
-                      <line x1="10" y1="15" x2="590" y2="15" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
-                      <line x1="10" y1="60" x2="590" y2="60" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
-                      <line x1="10" y1="105" x2="590" y2="105" stroke="rgba(255,255,255,0.1)" />
-                      {liveSamples.length > 1 && (
-                        <polyline
-                          fill="none"
-                          stroke="#22d3ee"
-                          strokeWidth="2.5"
-                          strokeLinejoin="round"
-                          strokeLinecap="round"
-                          points={pts}
-                        />
-                      )}
-                      {liveSamples.map((s, idx) => {
-                        const x = 10 + idx * stepX;
-                        const y = s.rttMs !== null ? 105 - (s.rttMs / maxVal) * 90 : 105;
-                        return (
-                          <circle
-                            key={`${s.timestamp}-${idx}`}
-                            cx={x}
-                            cy={y}
-                            r={s.reachable ? 3 : 4.5}
-                            fill={s.reachable ? "#22d3ee" : "#fb7185"}
-                          />
-                        );
-                      })}
-                    </>
-                  );
-                })()}
-              </svg>
-              <p className="text-[11px] text-zinc-500 mt-1">
-                Host monitoreado: <code className="text-cyan-300">{liveSamples[0]?.host}</code> · Puntos rojos = paquete perdido.
+            <div className="rounded-xl bg-[#070a0f] border border-white/8 p-3.5 space-y-2">
+              <InteractiveChart
+                series={[
+                  {
+                    label: `RTT (${liveSamples[0]?.host ?? "Host"})`,
+                    color: "#22d3ee",
+                    values: liveSamples.map((s) => s.rttMs),
+                    unit: " ms",
+                  },
+                ]}
+                height={128}
+                minY={0}
+                unit=" ms"
+                xLabels={liveSamples.map((s, idx) => `#${idx + 1} · ${s.timestamp}`)}
+                highlightNullPoints
+                emptyText="Recolectando primera pareja de pings en vivo..."
+              />
+              <p className="text-[11px] text-zinc-500">
+                Pasá el mouse sobre la curva para ver el ping exacto de cada segundo · Puntos rojos = paquete perdido.
               </p>
             </div>
           </div>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, FileText, Loader2, X } from "lucide-react";
-import { fetchSupportReport } from "../lib/tauri";
+import { Check, Copy, EyeOff, FileText, Loader2, X } from "lucide-react";
+import { fetchSupportReport, getAppSettings, saveAppSettings } from "../lib/tauri";
 
 interface SupportReportModalProps {
   onClose: () => void;
@@ -9,11 +9,30 @@ interface SupportReportModalProps {
 export function SupportReportModal({ onClose }: SupportReportModalProps) {
   const [report, setReport] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  const [privacyMode, setPrivacyMode] = useState(false);
+  const [ready, setReady] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let active = true;
-    fetchSupportReport()
+    getAppSettings()
+      .then((cfg) => {
+        if (active) setPrivacyMode(cfg.privacyMode);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    setLoading(true);
+    fetchSupportReport(privacyMode)
       .then((res) => {
         if (active) setReport(res);
       })
@@ -26,7 +45,14 @@ export function SupportReportModal({ onClose }: SupportReportModalProps) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [privacyMode, ready]);
+
+  const handleTogglePrivacy = (checked: boolean) => {
+    setPrivacyMode(checked);
+    void getAppSettings()
+      .then((cfg) => saveAppSettings({ ...cfg, privacyMode: checked }))
+      .catch(() => {});
+  };
 
   const handleCopy = async () => {
     if (!report) return;
@@ -71,21 +97,34 @@ export function SupportReportModal({ onClose }: SupportReportModalProps) {
           )}
         </div>
 
-        <div className="flex justify-end gap-2.5">
-          <button
-            onClick={onClose}
-            className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-300 text-xs font-medium border border-white/10 cursor-pointer"
-          >
-            Cerrar
-          </button>
-          <button
-            disabled={loading || !report}
-            onClick={handleCopy}
-            className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold flex items-center gap-2 cursor-pointer"
-          >
-            {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-            {copied ? "¡Copiado al portapapeles!" : "Copiar Reporte Completo"}
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label className="text-xs text-zinc-300 flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={privacyMode}
+              onChange={(e) => handleTogglePrivacy(e.target.checked)}
+              className="accent-cyan-400"
+            />
+            <EyeOff className="w-3.5 h-3.5 text-cyan-400" />
+            Modo Privacidad (ocultar PC, usuario e IP local)
+          </label>
+
+          <div className="flex justify-end gap-2.5">
+            <button
+              onClick={onClose}
+              className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-300 text-xs font-medium border border-white/10 cursor-pointer"
+            >
+              Cerrar
+            </button>
+            <button
+              disabled={loading || !report}
+              onClick={handleCopy}
+              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold flex items-center gap-2 cursor-pointer"
+            >
+              {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+              {copied ? "¡Copiado al portapapeles!" : "Copiar Reporte Completo"}
+            </button>
+          </div>
         </div>
       </div>
     </div>

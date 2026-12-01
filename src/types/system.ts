@@ -87,6 +87,10 @@ export interface DiskInfo {
   temperatureC: number | null;
   readErrors: number | null;
   writeErrors: number | null;
+  powerOnHours: number | null;
+  tempMaxC: number | null;
+  startStopCount: number | null;
+  smartAvailable: boolean;
 }
 
 export interface MonitorInfo {
@@ -177,6 +181,7 @@ export interface TopProcessInfo {
   pid: number;
   cpuPercent: number;
   memoryMb: number;
+  canClose: boolean;
 }
 
 export interface LiveTelemetry {
@@ -195,6 +200,7 @@ export type NavTabId =
   | "dashboard"
   | "hardware"
   | "thermals"
+  | "benchmark"
   | "cleaner"
   | "tweaks"
   | "gaming"
@@ -337,6 +343,7 @@ export interface ActiveBoostSession {
   pausedWsearch: boolean;
   closedApps: ClosedAppRecord[];
   estimatedFreedMb: number;
+  autoTriggeredBy: string | null;
 }
 
 export interface GamingBoostState {
@@ -543,8 +550,10 @@ export interface ThermalSensor {
 }
 
 export interface GpuThermalDetails {
+  vendor: string;
   name: string;
   tempC: number;
+  hotspotTempC: number | null;
   fanPercent: number | null;
   powerW: number | null;
   powerLimitW: number | null;
@@ -569,6 +578,7 @@ export interface AppUpdateInfo {
   updateAvailable: boolean;
   releaseUrl: string;
   installerUrl: string | null;
+  expectedSha256: string | null;
   releaseNotes: string;
   publishedAt: string;
 }
@@ -623,4 +633,52 @@ export interface EssentialInstallResult {
   installedIds: string[];
   failedIds: string[];
   summary: string;
+}
+
+export interface AppSettings {
+  minimizeToTrayOnClose: boolean;
+  backgroundThermalAlerts: boolean;
+  cpuWarnC: number;
+  cpuCritC: number;
+  gpuWarnC: number;
+  gpuCritC: number;
+  ssdWarnC: number;
+  ssdCritC: number;
+  autoGamingEnabled: boolean;
+  autoGamingPauseWsearch: boolean;
+  autoGamingExes: string[];
+  privacyMode: boolean;
+}
+
+export interface BenchmarkProgressEvent {
+  stage: string;
+  percent: number;
+  message: string;
+}
+
+export interface BenchmarkResult {
+  id: string;
+  timestamp: string;
+  note: string | null;
+  cpuSingleScore: number;
+  cpuMultiScore: number;
+  cpuThreadsUsed: number;
+  gpuAvailable: boolean;
+  gpuScore: number;
+  gpuName: string;
+  gpuBackend: string;
+  gpuGflopsEst: number;
+  gpuVramBwGbps: number;
+  gpuPeakTempC: number | null;
+  gpuError: string | null;
+  ssdSeqReadMbps: number;
+  ssdSeqWriteMbps: number;
+  ssdRand4kMbps: number;
+  ssdScore: number;
+  netPingMs: number | null;
+  netJitterMs: number | null;
+  netScore: number;
+  overallScore: number;
+  tierLabel: string;
+  durationSecs: number;
 }

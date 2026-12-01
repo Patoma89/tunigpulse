@@ -11,6 +11,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { AuditSection } from "./components/AuditSection";
+import { BenchmarkView } from "./components/BenchmarkView";
 import { CleanerView } from "./components/CleanerView";
 import { DebloatView } from "./components/DebloatView";
 import { DiscordCardModal } from "./components/DiscordCardModal";
@@ -18,6 +19,7 @@ import { GamingView } from "./components/GamingView";
 import { HardwareProView } from "./components/HardwareProView";
 import { MaintenanceView } from "./components/MaintenanceView";
 import { NetworkView } from "./components/NetworkView";
+import { ProcessRadarCard } from "./components/ProcessRadarCard";
 import { SecurityView } from "./components/SecurityView";
 import { Sidebar } from "./components/Sidebar";
 import { SupportReportModal } from "./components/SupportReportModal";
@@ -44,6 +46,7 @@ const TAB_TITLES: Record<NavTabId, string> = {
   dashboard: "Diagnóstico y Salud del Sistema",
   hardware: "Mi Hardware (Especificaciones Pro)",
   thermals: "Temperaturas & Alertas en Vivo",
+  benchmark: "Benchmark Express (DX12, CPU, SSD & Red)",
   cleaner: "Limpieza Segura & Radar de Espacio",
   tweaks: "Optimización Inteligente (Hardware-Aware)",
   gaming: "Modo Juego & Programas de Inicio",
@@ -250,6 +253,13 @@ export function App() {
               profile={audit?.profile ?? null}
             />
 
+            <ProcessRadarCard
+              processes={telemetry?.topProcesses ?? []}
+              onProcessClosed={() => {
+                void fetchLiveTelemetry().then(setTelemetry).catch(() => {});
+              }}
+            />
+
             {audit?.baseline && hasImprovement && (
               <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-100">
                 <div className="flex items-center gap-2">
@@ -316,10 +326,15 @@ export function App() {
         )}
 
         {activeTab === "hardware" && (
-          <HardwareProView profile={audit?.profile ?? null} />
+          <HardwareProView
+            profile={audit?.profile ?? null}
+            isAdmin={audit?.isAdmin ?? false}
+          />
         )}
 
         {activeTab === "thermals" && <ThermalsView />}
+
+        {activeTab === "benchmark" && <BenchmarkView />}
 
         {activeTab === "cleaner" && (
           <CleanerView
@@ -336,7 +351,10 @@ export function App() {
         )}
 
         {activeTab === "gaming" && (
-          <GamingView onAfterChange={() => void loadAudit(true)} />
+          <GamingView
+            isAdmin={audit?.isAdmin ?? false}
+            onAfterChange={() => void loadAudit(true)}
+          />
         )}
 
         {activeTab === "network" && (

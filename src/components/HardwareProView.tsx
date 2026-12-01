@@ -11,6 +11,7 @@ import type { SystemProfile } from "../types/system";
 
 interface HardwareProViewProps {
   profile: SystemProfile | null;
+  isAdmin?: boolean;
 }
 
 const ARCH_LABELS: Record<string, string> = {
@@ -27,7 +28,7 @@ function formatCache(kb: number): string {
   return `${kb} KB`;
 }
 
-export function HardwareProView({ profile }: HardwareProViewProps) {
+export function HardwareProView({ profile, isAdmin = false }: HardwareProViewProps) {
   if (!profile) {
     return (
       <div className="glass-panel rounded-2xl p-8 text-sm text-zinc-400">
@@ -389,6 +390,10 @@ export function HardwareProView({ profile }: HardwareProViewProps) {
           <div className="space-y-2.5">
             {profile.disks.map((disk, idx) => {
               const usedPct = Math.min(100, Math.max(0, 100 - disk.freePercent));
+              const lifePct =
+                disk.wearPercent !== null
+                  ? Math.max(0, Math.min(100, 100 - disk.wearPercent))
+                  : null;
               return (
                 <div
                   key={`${disk.model}-${idx}`}
@@ -407,13 +412,54 @@ export function HardwareProView({ profile }: HardwareProViewProps) {
                       {disk.freeGb.toFixed(0)}/{disk.totalGb.toFixed(0)} GB libres
                     </span>
                   </div>
-                  <div className="flex flex-wrap gap-3 text-[11px] text-zinc-400">
-                    <span>{disk.mediaType}</span>
-                    <span>Bus: {disk.busType}</span>
-                    <span>SMART: {disk.healthStatus}</span>
-                    {disk.temperatureC !== null && <span>Temp: {disk.temperatureC}°C</span>}
-                    {disk.wearPercent !== null && <span>Desgaste: {disk.wearPercent}%</span>}
+                  <div className="flex flex-wrap gap-2.5 text-[11px] text-zinc-300">
+                    <span className="px-2 py-0.5 rounded bg-white/5 border border-white/8">
+                      {disk.mediaType} · {disk.busType}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded border ${
+                        disk.healthStatus === "Healthy"
+                          ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/20"
+                          : "bg-amber-500/10 text-amber-300 border-amber-500/20"
+                      }`}
+                    >
+                      SMART: {disk.healthStatus}
+                    </span>
+                    {lifePct !== null && (
+                      <span
+                        className={`px-2 py-0.5 rounded border font-mono ${
+                          lifePct >= 80
+                            ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/20"
+                            : lifePct >= 50
+                            ? "bg-amber-500/10 text-amber-300 border-amber-500/20"
+                            : "bg-rose-500/10 text-rose-300 border-rose-500/20"
+                        }`}
+                      >
+                        Vida útil: {lifePct}% (Desgaste {disk.wearPercent}%)
+                      </span>
+                    )}
+                    {disk.powerOnHours !== null && (
+                      <span className="px-2 py-0.5 rounded bg-white/5 border border-white/8 font-mono text-zinc-300">
+                        Uso: {disk.powerOnHours.toLocaleString()}h
+                      </span>
+                    )}
+                    {disk.temperatureC !== null && (
+                      <span className="px-2 py-0.5 rounded bg-white/5 border border-white/8 font-mono text-cyan-200">
+                        Temp: {disk.temperatureC}°C
+                        {disk.tempMaxC !== null ? ` (Máx ${disk.tempMaxC}°C)` : ""}
+                      </span>
+                    )}
+                    {(disk.readErrors !== null || disk.writeErrors !== null) && (
+                      <span className="px-2 py-0.5 rounded bg-white/5 border border-white/8 font-mono text-zinc-400">
+                        Errores R/W: {disk.readErrors ?? 0} / {disk.writeErrors ?? 0}
+                      </span>
+                    )}
                   </div>
+                  {!disk.smartAvailable && !isAdmin && (
+                    <p className="text-[11px] text-amber-300/80">
+                      Windows oculta desgaste S.M.A.R.T. y horas de uso en modo estándar. Ejecutá como Administrador para lectura completa.
+                    </p>
+                  )}
                   <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
                     <div
                       className={`h-full rounded-full ${

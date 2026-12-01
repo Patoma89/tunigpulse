@@ -37,7 +37,6 @@ struct PsProbeOutput {
     ram_modules: Option<Vec<PsRamModule>>,
     gpus: Option<Vec<PsGpu>>,
     disks: Option<Vec<PsDisk>>,
-    monitors: Option<Vec<PsMonitor>>,
     audio_devices: Option<Vec<PsAudioDevice>>,
     power_scheme_line: Option<String>,
     pagefile_names: Option<Vec<String>>,
@@ -93,18 +92,154 @@ struct PsDisk {
     temperature_c: Option<i32>,
     read_errors: Option<u64>,
     write_errors: Option<u64>,
+    power_on_hours: Option<u64>,
+    temp_max_c: Option<i32>,
+    start_stop_count: Option<u64>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PsMonitor {
-    device_name: Option<String>,
-    friendly_name: Option<String>,
-    is_primary: Option<bool>,
-    width: Option<u32>,
-    height: Option<u32>,
-    current_hz: Option<u32>,
-    max_supported_hz: Option<u32>,
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct DisplayDeviceW {
+    cb: u32,
+    device_name: [u16; 32],
+    device_string: [u16; 128],
+    state_flags: u32,
+    device_id: [u16; 128],
+    device_key: [u16; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct DevModeW {
+    dm_device_name: [u16; 32],
+    dm_spec_version: u16,
+    dm_driver_version: u16,
+    dm_size: u16,
+    dm_driver_extra: u16,
+    dm_fields: u32,
+    dm_position_x: i32,
+    dm_position_y: i32,
+    dm_display_orientation: u32,
+    dm_display_fixed_output: u32,
+    dm_color: i16,
+    dm_duplex: i16,
+    dm_y_resolution: i16,
+    dm_tt_option: i16,
+    dm_collate: i16,
+    dm_form_name: [u16; 32],
+    dm_log_pixels: u16,
+    dm_bits_per_pel: u32,
+    dm_pels_width: u32,
+    dm_pels_height: u32,
+    dm_display_flags: u32,
+    dm_display_frequency: u32,
+    dm_icm_method: u32,
+    dm_icm_intent: u32,
+    dm_media_type: u32,
+    dm_dither_type: u32,
+    dm_reserved1: u32,
+    dm_reserved2: u32,
+    dm_panning_width: u32,
+    dm_panning_height: u32,
+}
+
+fn wide_slice_to_string(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end]).trim().to_string()
+}
+
+/// Fast native Win32 monitor enumeration via `user32.dll` (replaces slow PowerShell `Add-Type` C# compile).
+pub fn enumerate_monitors_native() -> Vec<MonitorInfo> {
+    #[link(name = "user32")]
+    extern "system" {
+        fn EnumDisplayDevicesW(
+            lp_device: *const u16,
+            i_dev_num: u32,
+            lp_display_device: *mut DisplayDeviceW,
+            dw_flags: u32,
+        ) -> i32;
+        fn EnumDisplaySettingsExW(
+            lpsz_device_name: *const u16,
+            i_mode_num: u32,
+            lp_dev_mode: *mut DevModeW,
+            dw_flags: u32,
+        ) -> i32;
+    }
+
+    const DISPLAY_DEVICE_ATTACHED_TO_DESKTOP: u32 = 0x0000_0001;
+    const DISPLAY_DEVICE_PRIMARY_DEVICE: u32 = 0x0000_0004;
+    const ENUM_CURRENT_SETTINGS: u32 = u32::MAX;
+
+    let mut list = Vec::new();
+    let mut id: u32 = 0;
+
+    loop {
+        let mut dev: DisplayDeviceW = unsafe { std::mem::zeroed() };
+        dev.cb = std::mem::size_of::<DisplayDeviceW>() as u32;
+        let ok = unsafe { EnumDisplayDevicesW(std::ptr::null(), id, &mut dev, 0) };
+        if ok == 0 {
+            break;
+        }
+        id += 1;
+
+        if (dev.state_flags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) == 0 {
+            continue;
+        }
+
+        let mut cur: DevModeW = unsafe { std::mem::zeroed() };
+        cur.dm_size = std::mem::size_of::<DevModeW>() as u16;
+        if unsafe {
+            EnumDisplaySettingsExW(dev.device_name.as_ptr(), ENUM_CURRENT_SETTINGS, &mut cur, 0)
+        } == 0
+        {
+            continue;
+        }
+
+        let mut friendly = wide_slice_to_string(&dev.device_string);
+        let mut mon: DisplayDeviceW = unsafe { std::mem::zeroed() };
+        mon.cb = std::mem::size_of::<DisplayDeviceW>() as u32;
+        if unsafe { EnumDisplayDevicesW(dev.device_name.as_ptr(), 0, &mut mon, 0) } != 0 {
+            let mon_str = wide_slice_to_string(&mon.device_string);
+            if !mon_str.is_empty() {
+                friendly = mon_str;
+            }
+        }
+
+        let mut max_hz = cur.dm_display_frequency;
+        let mut mode_idx: u32 = 0;
+        loop {
+            let mut mode: DevModeW = unsafe { std::mem::zeroed() };
+            mode.dm_size = std::mem::size_of::<DevModeW>() as u16;
+            if unsafe { EnumDisplaySettingsExW(dev.device_name.as_ptr(), mode_idx, &mut mode, 0) }
+                == 0
+            {
+                break;
+            }
+            mode_idx += 1;
+            if mode.dm_pels_width == cur.dm_pels_width
+                && mode.dm_pels_height == cur.dm_pels_height
+                && mode.dm_display_frequency > max_hz
+            {
+                max_hz = mode.dm_display_frequency;
+            }
+        }
+
+        list.push(MonitorInfo {
+            device_name: wide_slice_to_string(&dev.device_name),
+            friendly_name: if friendly.is_empty() {
+                "Monitor".to_string()
+            } else {
+                friendly
+            },
+            is_primary: (dev.state_flags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0,
+            width: cur.dm_pels_width,
+            height: cur.dm_pels_height,
+            current_hz: cur.dm_display_frequency,
+            max_supported_hz: max_hz,
+        });
+    }
+
+    list
 }
 
 pub fn classify_cpu(name: &str) -> (CpuVendor, CpuArchClass) {
@@ -690,129 +825,11 @@ $disks = @(Get-PhysicalDisk | ForEach-Object {
         temperatureC = if ($rel -and $null -ne $rel.Temperature -and $rel.Temperature -gt 0) { [int]$rel.Temperature } else { $null }
         readErrors = if ($rel -and $null -ne $rel.ReadErrorsTotal) { [uint64]$rel.ReadErrorsTotal } else { $null }
         writeErrors = if ($rel -and $null -ne $rel.WriteErrorsTotal) { [uint64]$rel.WriteErrorsTotal } else { $null }
+        powerOnHours = if ($rel -and $null -ne $rel.PowerOnHours) { [uint64]$rel.PowerOnHours } else { $null }
+        tempMaxC = if ($rel -and $null -ne $rel.TemperatureMax -and $rel.TemperatureMax -gt 0) { [int]$rel.TemperatureMax } else { $null }
+        startStopCount = if ($rel -and $null -ne $rel.StartStopCycleCount) { [uint64]$rel.StartStopCycleCount } else { $null }
     }
 })
-
-# Monitors (current Hz & max supported Hz at current resolution)
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-using System.Collections.Generic;
-
-public class DisplayProbe {
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    public struct DEVMODE {
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-        public string dmDeviceName;
-        public short dmSpecVersion;
-        public short dmDriverVersion;
-        public short dmSize;
-        public short dmDriverExtra;
-        public int dmFields;
-        public int dmPositionX;
-        public int dmPositionY;
-        public int dmDisplayOrientation;
-        public int dmDisplayFixedOutput;
-        public short dmColor;
-        public short dmDuplex;
-        public short dmYResolution;
-        public short dmTTOption;
-        public short dmCollate;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-        public string dmFormName;
-        public short dmLogPixels;
-        public int dmBitsPerPel;
-        public int dmPelsWidth;
-        public int dmPelsHeight;
-        public int dmDisplayFlags;
-        public int dmDisplayFrequency;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    public struct DISPLAY_DEVICE {
-        public int cb;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-        public string DeviceName;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-        public string DeviceString;
-        public int StateFlags;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-        public string DeviceID;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-        public string DeviceKey;
-    }
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern bool EnumDisplaySettingsEx(string lpszDeviceName, int iModeNum, ref DEVMODE lpDevMode, int dwFlags);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern bool EnumDisplayDevices(string lpDevice, uint iDevNum, ref DISPLAY_DEVICE lpDisplayDevice, uint dwFlags);
-
-    public class MonitorResult {
-        public string deviceName;
-        public string friendlyName;
-        public bool isPrimary;
-        public int width;
-        public int height;
-        public int currentHz;
-        public int maxSupportedHz;
-    }
-
-    public static List<MonitorResult> GetMonitors() {
-        var list = new List<MonitorResult>();
-        DISPLAY_DEVICE d = new DISPLAY_DEVICE();
-        d.cb = Marshal.SizeOf(d);
-        for (uint id = 0; EnumDisplayDevices(null, id, ref d, 0); id++) {
-            if ((d.StateFlags & 1) == 0) continue; // DISPLAY_DEVICE_ATTACHED_TO_DESKTOP
-            DEVMODE cur = new DEVMODE();
-            cur.dmSize = (short)Marshal.SizeOf(cur);
-            if (!EnumDisplaySettingsEx(d.DeviceName, -1, ref cur, 0)) continue;
-
-            DISPLAY_DEVICE mon = new DISPLAY_DEVICE();
-            mon.cb = Marshal.SizeOf(mon);
-            string friendly = d.DeviceString;
-            if (EnumDisplayDevices(d.DeviceName, 0, ref mon, 0) && !string.IsNullOrWhiteSpace(mon.DeviceString)) {
-                friendly = mon.DeviceString;
-            }
-
-            int maxHz = cur.dmDisplayFrequency;
-            DEVMODE mode = new DEVMODE();
-            mode.dmSize = (short)Marshal.SizeOf(mode);
-            for (int m = 0; EnumDisplaySettingsEx(d.DeviceName, m, ref mode, 0); m++) {
-                if (mode.dmPelsWidth == cur.dmPelsWidth && mode.dmPelsHeight == cur.dmPelsHeight) {
-                    if (mode.dmDisplayFrequency > maxHz) maxHz = mode.dmDisplayFrequency;
-                }
-            }
-
-            list.Add(new MonitorResult {
-                deviceName = d.DeviceName,
-                friendlyName = friendly,
-                isPrimary = (d.StateFlags & 4) != 0,
-                width = cur.dmPelsWidth,
-                height = cur.dmPelsHeight,
-                currentHz = cur.dmDisplayFrequency,
-                maxSupportedHz = maxHz
-            });
-        }
-        return list;
-    }
-}
-"@ -ErrorAction SilentlyContinue
-
-$monitors = @()
-try {
-    $monitors = @([DisplayProbe]::GetMonitors() | ForEach-Object {
-        [PSCustomObject]@{
-            deviceName = $_.deviceName
-            friendlyName = $_.friendlyName
-            isPrimary = $_.isPrimary
-            width = [uint32]$_.width
-            height = [uint32]$_.height
-            currentHz = [uint32]$_.currentHz
-            maxSupportedHz = [uint32]$_.maxSupportedHz
-        }
-    })
-} catch {}
 
 $powerSchemeLine = (powercfg /getactivescheme) -join " "
 $pagefiles = @(Get-CimInstance Win32_PageFileUsage | ForEach-Object { "$($_.Name)" })
@@ -850,7 +867,6 @@ $out = [PSCustomObject]@{
     ramModules = $ramModules
     gpus = $gpus
     disks = $disks
-    monitors = $monitors
     audioDevices = $audioDevices
     powerSchemeLine = $powerSchemeLine
     pagefileNames = $pagefiles
@@ -875,7 +891,7 @@ $out | ConvertTo-Json -Depth 6 -Compress
     let physical_cores = probe
         .physical_cores
         .filter(|&c| c > 0)
-        .or_else(|| sys.physical_core_count())
+        .or_else(System::physical_core_count)
         .unwrap_or(0);
     let logical_cores = probe
         .logical_cores
@@ -1072,6 +1088,12 @@ $out | ConvertTo-Json -Depth 6 -Compress
                 0.0
             };
 
+            let smart_available = d.wear_percent.is_some()
+                || d.temperature_c.is_some()
+                || d.power_on_hours.is_some()
+                || d.read_errors.is_some()
+                || d.write_errors.is_some();
+
             DiskInfo {
                 model: d.model.unwrap_or_else(|| "Disk".to_string()),
                 media_type: if bus_type.eq_ignore_ascii_case("NVMe") {
@@ -1089,25 +1111,16 @@ $out | ConvertTo-Json -Depth 6 -Compress
                 temperature_c: d.temperature_c,
                 read_errors: d.read_errors,
                 write_errors: d.write_errors,
+                power_on_hours: d.power_on_hours,
+                temp_max_c: d.temp_max_c,
+                start_stop_count: d.start_stop_count,
+                smart_available,
             }
         })
         .collect();
 
-    // Monitors
-    let monitors: Vec<MonitorInfo> = probe
-        .monitors
-        .unwrap_or_default()
-        .into_iter()
-        .map(|m| MonitorInfo {
-            device_name: m.device_name.unwrap_or_default(),
-            friendly_name: m.friendly_name.unwrap_or_else(|| "Monitor".to_string()),
-            is_primary: m.is_primary.unwrap_or(false),
-            width: m.width.unwrap_or(0),
-            height: m.height.unwrap_or(0),
-            current_hz: m.current_hz.unwrap_or(60),
-            max_supported_hz: m.max_supported_hz.unwrap_or(60),
-        })
-        .collect();
+    // Monitors (pure Rust user32.dll FFI — fast startup without C# compilation)
+    let monitors: Vec<MonitorInfo> = enumerate_monitors_native();
 
     // Power & Gaming config from Registry + powercfg
     let (active_plan_guid, active_plan_name, plan_kind) =
@@ -1332,5 +1345,13 @@ mod tests {
         assert_eq!(classify_rebar_from_bar_mb(Some(512)), Some(true));   // 4GB GPU small ReBAR ON
         assert_eq!(classify_rebar_from_bar_mb(Some(256)), Some(false));  // Legacy BAR1 = 256MB (ReBAR OFF)
         assert_eq!(classify_rebar_from_bar_mb(None), None);
+    }
+
+    #[test]
+    fn win32_display_structs_match_abi_sizes() {
+        assert_eq!(std::mem::size_of::<DisplayDeviceW>(), 840);
+        assert_eq!(std::mem::size_of::<DevModeW>(), 220);
+        let sample: [u16; 6] = ['D' as u16, 'E' as u16, 'L' as u16, 'L' as u16, 0, 'X' as u16];
+        assert_eq!(wide_slice_to_string(&sample), "DELL");
     }
 }

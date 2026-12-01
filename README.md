@@ -1,11 +1,20 @@
-# TunigPulse v1.2.1
+# TunigPulse v1.3.0
 
 Hecho por **Patoma89** — Centro de diagnóstico, monitoreo térmico y optimización **Hardware-Aware** para Windows, construido con **Tauri v2 (Rust)** + **React + TypeScript + Tailwind CSS v4**.
 
 * **Web oficial (GitHub Pages):** https://patoma89.github.io/tunigpulse/
-* **Descargar v1.2.1:** [Releases (`TunigPulse_1.2.1_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
+* **Descargar v1.3.0:** [Releases (`TunigPulse_1.3.0_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
 
 ---
+
+## Novedades v1.3.0 (Pro Upgrade)
+
+* **Benchmark Express Nativo (DirectX 12 + CPU + SSD + Red):** Prueba completa en ~7–9s con compute shader GPU nativo en **DirectX 12** (`wgpu`, fallback Vulkan) libre de cap de VSync/Hz, CPU Single/Multi-Core, lectura/escritura/4K SSD y ping/jitter. Incluye **comparador Antes vs. Después**, historial local y opción de sumar el puntaje a la **Spec Card PNG**.
+* **System Tray & Vigilancia en 2° Plano:** Menú rápido en bandeja (`Benchmark Express`, `Alternar Modo Juego`, `Audio Quick-Fix`), opción de minimizar a bandeja al cerrar (`X`) y **notificaciones nativas de Windows** ante temperaturas críticas.
+* **Auto-Modo Juego + Audio Quick-Fix:** Watchdog configurable que detecta juegos en ejecución para activar/restaurar Modo Juego automáticamente, más reinicio 1-clic de `Audiosrv` / `AudioEndpointBuilder`.
+* **AMD Radeon ADL + Gráficos Interactivos:** Lectura nativa de temperatura Edge, Hotspot, ventilador y relojes vía `atiadlxx.dll` (complementando NVIDIA NVML) y curvas interactivas con tooltip en Temperaturas y Monitor 30s de Red.
+* **Salud S.M.A.R.T. Real & Radar de Procesos:** Vida útil (`%`), horas de uso y temp máxima histórica en discos, más Radar Top 5 CPU/RAM con cierre seguro de procesos no críticos.
+* **Arranque Más Rápido, Modo Privacidad & Updater SHA-256:** Sonda nativa de monitores `user32.dll` (sin compilar C#), redacción de hostname/usuario/IP local en reportes Discord, verificación SHA-256 al descargar actualizaciones y cierre automático para instalar sin bloqueos.
 
 ## Novedades v1.2.1 (Hotfix de Precisión)
 

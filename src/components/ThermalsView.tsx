@@ -10,11 +10,14 @@ import {
   Gauge,
   Info,
   Loader2,
+  Minimize2,
   RefreshCw,
+  ShieldAlert,
   Thermometer,
 } from "lucide-react";
-import { getThermalSnapshot } from "../lib/tauri";
-import type { ThermalSensor, ThermalSnapshot } from "../types/system";
+import { getAppSettings, getThermalSnapshot, saveAppSettings } from "../lib/tauri";
+import type { AppSettings, ThermalSensor, ThermalSnapshot } from "../types/system";
+import { InteractiveChart } from "./InteractiveChart";
 
 interface ThermalThresholds {
   cpuWarn: number;
@@ -74,96 +77,50 @@ function getSensorLimits(
   return { warn: t.cpuWarn, crit: t.cpuCrit };
 }
 
-function TempHistoryChart({
-  series,
-}: {
-  series: { label: string; color: string; values: number[] }[];
-}) {
-  const valid = series.filter((s) => s.values.length >= 2);
-  if (valid.length === 0) {
-    return (
-      <div className="h-36 flex items-center justify-center text-xs text-zinc-500 border border-dashed border-white/10 rounded-xl">
-        Recolectando muestras térmicas en vivo...
-      </div>
-    );
-  }
-
-  const W = 680;
-  const H = 140;
-  const minT = 20;
-  const maxT = 105;
-
-  return (
-    <div className="space-y-2">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-36 overflow-visible">
-        {[30, 50, 70, 90].map((refTemp) => {
-          const y = H - ((refTemp - minT) / (maxT - minT)) * (H - 16) - 8;
-          return (
-            <g key={refTemp}>
-              <line
-                x1={0}
-                y1={y}
-                x2={W}
-                y2={y}
-                stroke="rgba(255,255,255,0.06)"
-                strokeDasharray="4 4"
-              />
-              <text x={4} y={y - 3} fill="#71717a" fontSize="10">
-                {refTemp}°C
-              </text>
-            </g>
-          );
-        })}
-        {valid.map((s) => {
-          const pts = s.values
-            .map((v, i) => {
-              const x = (i / Math.max(1, s.values.length - 1)) * W;
-              const clamped = Math.min(maxT, Math.max(minT, v));
-              const y = H - ((clamped - minT) / (maxT - minT)) * (H - 16) - 8;
-              return `${x.toFixed(1)},${y.toFixed(1)}`;
-            })
-            .join(" ");
-          return (
-            <polyline
-              key={s.label}
-              fill="none"
-              stroke={s.color}
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              points={pts}
-            />
-          );
-        })}
-      </svg>
-
-      <div className="flex flex-wrap gap-4 text-[11px] text-zinc-300">
-        {valid.map((s) => (
-          <span key={s.label} className="flex items-center gap-1.5">
-            <span
-              className="w-2.5 h-2.5 rounded-full inline-block"
-              style={{ backgroundColor: s.color }}
-            />
-            {s.label} ({s.values[s.values.length - 1]?.toFixed(1)}°C)
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function ThermalsView() {
   const [snap, setSnap] = useState<ThermalSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [thresholds, setThresholds] = useState<ThermalThresholds>(() => loadThresholds());
   const thresholdsRef = useRef<ThermalThresholds>(thresholds);
+  const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
   const [minMax, setMinMax] = useState<Record<string, { min: number; max: number }>>({});
   const [history, setHistory] = useState<Record<string, number[]>>({});
+  const [timeLabels, setTimeLabels] = useState<string[]>([]);
   const lastAlertPlayedRef = useRef<number>(0);
 
   useEffect(() => {
     thresholdsRef.current = thresholds;
   }, [thresholds]);
+
+  useEffect(() => {
+    void getAppSettings()
+      .then((cfg) => {
+        setAppSettings(cfg);
+        setThresholds((prev) => {
+          const synced: ThermalThresholds = {
+            ...prev,
+            cpuWarn: cfg.cpuWarnC,
+            cpuCrit: cfg.cpuCritC,
+            gpuWarn: cfg.gpuWarnC,
+            gpuCrit: cfg.gpuCritC,
+            ssdWarn: cfg.ssdWarnC,
+            ssdCrit: cfg.ssdCritC,
+          };
+          thresholdsRef.current = synced;
+          return synced;
+        });
+      })
+      .catch(() => {});
+  }, []);
+
+  const syncSettingsPatch = (patch: Partial<AppSettings>) => {
+    setAppSettings((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...patch };
+      void saveAppSettings(next).catch(() => {});
+      return next;
+    });
+  };
 
   const updateThresholds = (patch: Partial<ThermalThresholds>) => {
     setThresholds((prev) => {
@@ -172,6 +129,14 @@ export function ThermalsView() {
       try {
         localStorage.setItem(THRESHOLDS_KEY, JSON.stringify(next));
       } catch {}
+      syncSettingsPatch({
+        cpuWarnC: next.cpuWarn,
+        cpuCritC: next.cpuCrit,
+        gpuWarnC: next.gpuWarn,
+        gpuCritC: next.gpuCrit,
+        ssdWarnC: next.ssdWarn,
+        ssdCritC: next.ssdCrit,
+      });
       return next;
     });
   };
@@ -180,6 +145,7 @@ export function ThermalsView() {
     try {
       const res = await getThermalSnapshot(forceWmi);
       setSnap(res);
+      setTimeLabels((prev) => [...prev.slice(-39), res.sampledAt]);
       setMinMax((prev) => {
         const next = { ...prev };
         for (const s of res.sensors) {
@@ -316,17 +282,27 @@ export function ThermalsView() {
         )
       )}
 
-      {/* NVIDIA GPU Pro Telemetry Card */}
+      {/* GPU Pro Telemetry Card (NVIDIA NVML & AMD ADL) */}
       {snap?.gpuDetails && (
         <section className="glass-panel rounded-2xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Flame className="w-4 h-4 text-emerald-400" />
               GPU Pro Live — {snap.gpuDetails.name}
+              <span className="text-[10px] px-2 py-0.5 rounded bg-white/5 text-zinc-300 border border-white/10 font-mono">
+                {snap.gpuDetails.vendor}
+              </span>
             </h3>
-            <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
-              {snap.gpuDetails.tempC.toFixed(0)}°C · Carga {snap.gpuDetails.gpuUtilPercent ?? 0}%
-            </span>
+            <div className="flex items-center gap-2">
+              {snap.gpuDetails.hotspotTempC !== null && (
+                <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                  Hotspot {snap.gpuDetails.hotspotTempC.toFixed(0)}°C
+                </span>
+              )}
+              <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                {snap.gpuDetails.tempC.toFixed(0)}°C · Carga {snap.gpuDetails.gpuUtilPercent ?? 0}%
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
@@ -358,7 +334,9 @@ export function ThermalsView() {
             <div className="rounded-xl bg-white/[0.03] p-3 border border-white/6">
               <span className="text-zinc-500 block">VRAM Usada</span>
               <span className="text-white font-bold text-sm">
-                {snap.gpuDetails.vramUsedMb ?? 0} / {snap.gpuDetails.vramTotalMb ?? 0} MB
+                {snap.gpuDetails.vramTotalMb
+                  ? `${snap.gpuDetails.vramUsedMb ?? 0} / ${snap.gpuDetails.vramTotalMb} MB`
+                  : "N/D"}
               </span>
             </div>
           </div>
@@ -440,14 +418,80 @@ export function ThermalsView() {
         </div>
       )}
 
-      {/* Live History Chart */}
+      {/* Live Interactive History Chart */}
       <section className="glass-panel rounded-2xl p-5 space-y-3">
-        <h3 className="text-sm font-bold text-white flex items-center gap-2">
-          <Gauge className="w-4 h-4 text-cyan-400" />
-          Historial de Temperaturas (Sesión actual)
-        </h3>
-        <TempHistoryChart series={chartSeries} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <Gauge className="w-4 h-4 text-cyan-400" />
+            Historial Interactivo de Temperaturas (Pasá el mouse para ver detalle)
+          </h3>
+          <span className="text-[11px] text-zinc-400">
+            Línea punteada amarilla/roja = umbrales GPU
+          </span>
+        </div>
+        <InteractiveChart
+          series={chartSeries}
+          minY={20}
+          maxY={105}
+          unit="°C"
+          warnThreshold={thresholds.gpuWarn}
+          critThreshold={thresholds.gpuCrit}
+          xLabels={timeLabels}
+          emptyText="Recolectando muestras térmicas en vivo..."
+        />
       </section>
+
+      {/* Background Watchdog & Tray Controls */}
+      {appSettings && (
+        <section className="glass-panel rounded-2xl p-5 space-y-3">
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-cyan-400" />
+            Vigilancia en Segundo Plano & Bandeja del Sistema
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <label className="rounded-xl bg-white/[0.02] border border-white/8 p-3.5 flex items-center justify-between gap-3 cursor-pointer">
+              <div>
+                <span className="font-semibold text-white block">
+                  Notificaciones Windows por Temp. Crítica
+                </span>
+                <span className="text-[11px] text-zinc-400">
+                  Te avisa por toast nativo de Windows si tu GPU supera {thresholds.gpuCrit}°C mientras jugás.
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={appSettings.backgroundThermalAlerts}
+                onChange={(e) =>
+                  syncSettingsPatch({ backgroundThermalAlerts: e.target.checked })
+                }
+                className="accent-cyan-400 w-4 h-4 shrink-0"
+              />
+            </label>
+
+            <label className="rounded-xl bg-white/[0.02] border border-white/8 p-3.5 flex items-center justify-between gap-3 cursor-pointer">
+              <div className="flex items-start gap-2">
+                <Minimize2 className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold text-white block">
+                    Minimizar a la bandeja al cerrar (X)
+                  </span>
+                  <span className="text-[11px] text-zinc-400">
+                    Mantiene activa la vigilancia térmica y el Auto-Modo Juego al tocar la X.
+                  </span>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={appSettings.minimizeToTrayOnClose}
+                onChange={(e) =>
+                  syncSettingsPatch({ minimizeToTrayOnClose: e.target.checked })
+                }
+                className="accent-cyan-400 w-4 h-4 shrink-0"
+              />
+            </label>
+          </div>
+        </section>
+      )}
 
       {/* Configurable Alert Thresholds */}
       <section className="glass-panel rounded-2xl p-5 space-y-4">

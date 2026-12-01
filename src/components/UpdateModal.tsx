@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Loader2,
   RefreshCw,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import {
@@ -51,7 +52,10 @@ export function UpdateModal({ initialInfo, onClose }: UpdateModalProps) {
     setDownloading(true);
     setErrorMsg(null);
     try {
-      const msg = await downloadAndLaunchUpdate(info.installerUrl);
+      const msg = await downloadAndLaunchUpdate(
+        info.installerUrl,
+        info.expectedSha256
+      );
       setStatusMsg(msg);
     } catch (err) {
       setErrorMsg(String(err));
@@ -105,6 +109,12 @@ export function UpdateModal({ initialInfo, onClose }: UpdateModalProps) {
                   <p className="font-bold text-cyan-200">
                     ¡Hay una nueva versión disponible (v{info.latestVersion})!
                   </p>
+                  {info.expectedSha256 && (
+                    <p className="text-[11px] text-emerald-300 flex items-center gap-1.5 font-mono">
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      Verificación SHA-256 lista ({info.expectedSha256.slice(0, 14)}...)
+                    </p>
+                  )}
                   {info.publishedAt && (
                     <p className="text-[11px] text-zinc-400">Publicada el {info.publishedAt}</p>
                   )}

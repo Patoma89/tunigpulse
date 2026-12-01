@@ -1,4 +1,5 @@
 mod audit;
+mod benchmark;
 mod cleaner;
 mod commands;
 mod debloat;
@@ -10,28 +11,35 @@ mod models;
 mod network;
 mod powershell;
 mod security;
+mod settings;
 mod thermals;
 mod tweaks;
 mod updater;
 
 use commands::{
     activate_gaming_boost, apply_dns_provider, apply_tweak, backup_third_party_drivers,
-    check_app_update, check_windows_update_drivers, create_restore_point, deactivate_gaming_boost,
-    download_and_launch_update, flush_dns_cache, generate_support_report, get_admin_status,
+    check_app_update, check_windows_update_drivers, clear_benchmark_history, create_restore_point,
+    deactivate_gaming_boost, delete_benchmark_run, download_and_launch_update, flush_dns_cache,
+    generate_support_report, get_admin_status, get_app_settings, get_benchmark_history,
     get_gaming_state, get_live_telemetry, get_network_audit, get_quick_radar_paths,
     get_security_center_state, get_system_audit, get_thermal_snapshot, get_tweaks, hide_to_tray,
     install_essential_apps, list_essential_apps, list_startup_items, list_winget_upgrades,
     move_to_recycle_bin, open_display_settings, open_external_url, open_power_settings,
     open_windows_optional_updates, ping_single_sample, relaunch_as_admin, remove_bloat_packages,
-    reset_baseline, reveal_in_explorer, revert_all_rollbacks, revert_rollback_entry, run_cleanup,
-    run_dism_cleanup, run_dns_benchmark, run_ping_jitter_test, run_windows_repair,
-    run_winget_upgrade, scan_cleaner, scan_crash_doctor, scan_debloat, scan_installed_drivers,
+    reset_baseline, restart_audio_services, reveal_in_explorer, revert_all_rollbacks,
+    revert_rollback_entry, run_cleanup, run_dism_cleanup, run_dns_benchmark,
+    run_express_benchmark, run_ping_jitter_test, run_windows_repair, run_winget_upgrade,
+    save_app_settings, scan_cleaner, scan_crash_doctor, scan_debloat, scan_installed_drivers,
     scan_space_radar, set_anti_reinstall_policy, set_ethernet_eee_tweak,
-    set_network_throttling_tweak, toggle_startup_item, AppState,
+    set_network_throttling_tweak, terminate_user_process, toggle_startup_item, AppState,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, WindowEvent};
+use tauri_plugin_notification::NotificationExt;
 
 fn focus_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -41,16 +49,139 @@ fn focus_main_window(app: &tauri::AppHandle) {
     }
 }
 
+fn spawn_background_watchdog(app_handle: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut last_thermal_alert: Option<Instant> = None;
+        let mut game_absent_ticks: u8 = 0;
+
+        loop {
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            let cfg = settings::load_settings();
+
+            if cfg.background_thermal_alerts {
+                let alert_cooldown_ok = last_thermal_alert
+                    .map(|t| t.elapsed() >= Duration::from_secs(90))
+                    .unwrap_or(true);
+                if alert_cooldown_ok {
+                    if let Ok(Some(gpu)) = tokio::task::spawn_blocking(thermals::poll_gpu_quick).await {
+                        if gpu.temp_c >= cfg.gpu_crit_c {
+                            last_thermal_alert = Some(Instant::now());
+                            let _ = app_handle
+                                .notification()
+                                .builder()
+                                .title("TunigPulse · Alerta Térmica Crítica")
+                                .body(format!(
+                                    "{} alcanzó {:.0}°C (umbral {:.0}°C). Revisá ventiladores/flujo de aire.",
+                                    gpu.name, gpu.temp_c, cfg.gpu_crit_c
+                                ))
+                                .show();
+                        }
+                    }
+                }
+            }
+
+            if cfg.auto_gaming_enabled {
+                let watched = cfg.auto_gaming_exes.clone();
+                let pause_wsearch = cfg.auto_gaming_pause_wsearch;
+                let detected_game = tokio::task::spawn_blocking(move || {
+                    gaming::detect_running_watched_game(&watched)
+                })
+                .await
+                .ok()
+                .flatten();
+
+                let active_session = gaming::load_active_session();
+
+                match (detected_game, active_session) {
+                    (Some(game_exe), None) => {
+                        game_absent_ticks = 0;
+                        let game_label = game_exe.clone();
+                        let res = tokio::task::spawn_blocking(move || {
+                            let state = gaming::get_gaming_boost_state(None);
+                            let exes: Vec<String> = state
+                                .running_candidates
+                                .into_iter()
+                                .filter(|c| c.category != "Navegador")
+                                .map(|c| c.exe_name)
+                                .collect();
+                            gaming::activate_gaming_boost_with_trigger(
+                                exes,
+                                pause_wsearch,
+                                Some(game_label),
+                            )
+                        })
+                        .await;
+
+                        if let Ok(Ok(updated_state)) = res {
+                            let _ = app_handle.emit("gaming-state-changed", &updated_state);
+                            let _ = app_handle
+                                .notification()
+                                .builder()
+                                .title("TunigPulse · Auto-Modo Juego activado")
+                                .body(format!(
+                                    "Se detectó {} en ejecución. Apps secundarias cerradas (~{:.0} MB libres).",
+                                    game_exe,
+                                    updated_state
+                                        .active_session
+                                        .as_ref()
+                                        .map(|s| s.estimated_freed_mb)
+                                        .unwrap_or(0.0)
+                                ))
+                                .show();
+                        }
+                    }
+                    (Some(_), Some(_)) => {
+                        game_absent_ticks = 0;
+                    }
+                    (None, Some(sess)) if sess.auto_triggered_by.is_some() => {
+                        game_absent_ticks = game_absent_ticks.saturating_add(1);
+                        if game_absent_ticks >= 2 {
+                            game_absent_ticks = 0;
+                            let res = tokio::task::spawn_blocking(|| {
+                                gaming::deactivate_gaming_boost(false)
+                            })
+                            .await;
+                            if let Ok(Ok(updated_state)) = res {
+                                let _ = app_handle.emit("gaming-state-changed", &updated_state);
+                                let _ = app_handle
+                                    .notification()
+                                    .builder()
+                                    .title("TunigPulse · Auto-Modo Juego finalizado")
+                                    .body("Juego cerrado. Servicios pausados restaurados automáticamente.")
+                                    .show();
+                            }
+                        }
+                    }
+                    _ => {
+                        game_absent_ticks = 0;
+                    }
+                }
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let tray_notified = Arc::new(AtomicBool::new(false));
+
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .manage(AppState::new())
         .setup(|app| {
             let show_i = MenuItem::with_id(app, "show", "Abrir TunigPulse", true, None::<&str>)?;
-            let gaming_i = MenuItem::with_id(app, "gaming", "Ir a Modo Juego", true, None::<&str>)?;
+            let bench_i =
+                MenuItem::with_id(app, "benchmark", "Benchmark Express (DX12)", true, None::<&str>)?;
+            let gaming_i =
+                MenuItem::with_id(app, "toggle_gaming", "Alternar Modo Juego", true, None::<&str>)?;
+            let audio_i =
+                MenuItem::with_id(app, "audio_fix", "Audio Quick-Fix", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
             let quit_i = MenuItem::with_id(app, "quit", "Salir de TunigPulse", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_i, &gaming_i, &sep, &quit_i])?;
+            let menu = Menu::with_items(
+                app,
+                &[&show_i, &bench_i, &gaming_i, &audio_i, &sep, &quit_i],
+            )?;
 
             let mut builder = TrayIconBuilder::new()
                 .menu(&menu)
@@ -63,11 +194,58 @@ pub fn run() {
             builder
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => focus_main_window(app),
-                    "gaming" => {
+                    "benchmark" => {
                         focus_main_window(app);
                         if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.emit("navigate-tab", "gaming");
+                            let _ = window.emit("navigate-tab", "benchmark");
                         }
+                    }
+                    "toggle_gaming" => {
+                        let app_handle = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let active = gaming::load_active_session().is_some();
+                            let res = tokio::task::spawn_blocking(move || {
+                                if active {
+                                    gaming::deactivate_gaming_boost(false)
+                                } else {
+                                    let state = gaming::get_gaming_boost_state(None);
+                                    let exes: Vec<String> = state
+                                        .running_candidates
+                                        .into_iter()
+                                        .filter(|c| c.category != "Navegador")
+                                        .map(|c| c.exe_name)
+                                        .collect();
+                                    gaming::activate_gaming_boost(exes, true)
+                                }
+                            })
+                            .await;
+                            if let Ok(Ok(updated)) = res {
+                                let _ = app_handle.emit("gaming-state-changed", &updated);
+                                let title = if updated.is_active {
+                                    "TunigPulse · Modo Juego activado"
+                                } else {
+                                    "TunigPulse · Modo Juego desactivado"
+                                };
+                                let _ = app_handle.notification().builder().title(title).show();
+                            }
+                        });
+                    }
+                    "audio_fix" => {
+                        let app_handle = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let res = tokio::task::spawn_blocking(gaming::restart_windows_audio_services).await;
+                            let (title, body) = match res {
+                                Ok(Ok(msg)) => ("TunigPulse · Audio Quick-Fix", msg),
+                                Ok(Err(err)) => ("TunigPulse · Audio Quick-Fix", err),
+                                Err(e) => ("TunigPulse · Error", e.to_string()),
+                            };
+                            let _ = app_handle
+                                .notification()
+                                .builder()
+                                .title(title)
+                                .body(body)
+                                .show();
+                        });
                     }
                     "quit" => {
                         app.exit(0);
@@ -86,7 +264,27 @@ pub fn run() {
                 })
                 .build(app)?;
 
+            spawn_background_watchdog(app.handle().clone());
+
             Ok(())
+        })
+        .on_window_event(move |window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let cfg = settings::load_settings();
+                if cfg.minimize_to_tray_on_close {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    if !tray_notified.swap(true, Ordering::SeqCst) {
+                        let _ = window
+                            .app_handle()
+                            .notification()
+                            .builder()
+                            .title("TunigPulse sigue en la bandeja")
+                            .body("La vigilancia térmica y de Modo Juego continúa en segundo plano. Clic derecho en el ícono para salir.")
+                            .show();
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_system_audit,
@@ -141,6 +339,14 @@ pub fn run() {
             set_ethernet_eee_tweak,
             list_essential_apps,
             install_essential_apps,
+            get_app_settings,
+            save_app_settings,
+            run_express_benchmark,
+            get_benchmark_history,
+            delete_benchmark_run,
+            clear_benchmark_history,
+            restart_audio_services,
+            terminate_user_process,
         ])
         .run(tauri::generate_context!())
         .expect("error while running TunigPulse application");
@@ -284,5 +490,51 @@ mod smoke_tests {
             .iter()
             .all(|d| !(d.provider.to_lowercase().contains("microsoft") && d.driver_date.starts_with("2006-"))));
         assert_eq!(ess.len(), 10);
+    }
+
+    #[test]
+    #[ignore]
+    fn live_v130_probe_smoke() {
+        let monitors = crate::hardware::enumerate_monitors_native();
+        println!("Native Monitors ({}): {:?}", monitors.len(), monitors);
+        assert!(!monitors.is_empty());
+        assert!(monitors.iter().all(|m| m.width > 0 && m.height > 0 && m.current_hz > 0));
+
+        let res = crate::benchmark::run_express_benchmark(
+            Some("v1.3.0 Smoke Test".to_string()),
+            |stage, pct, msg| {
+                println!("[{}% - {}] {}", pct, stage, msg);
+            },
+        )
+        .expect("express benchmark should succeed");
+
+        println!(
+            "BENCHMARK RESULT -> Overall: {} ({}) | CPU S: {} / M: {} ({}T) | GPU: {} [{}] Score {} ({:.1} GFLOPS, {:.1} GB/s, Peak {:?}C) | SSD R/W/4K: {:.0}/{:.0}/{:.1} MB/s (Score {}) | Net: {:?} ms (Jitter {:?} ms, Score {}) | Duration: {:.1}s",
+            res.overall_score,
+            res.tier_label,
+            res.cpu_single_score,
+            res.cpu_multi_score,
+            res.cpu_threads_used,
+            res.gpu_name,
+            res.gpu_backend,
+            res.gpu_score,
+            res.gpu_gflops_est,
+            res.gpu_vram_bw_gbps,
+            res.gpu_peak_temp_c,
+            res.ssd_seq_read_mbps,
+            res.ssd_seq_write_mbps,
+            res.ssd_rand4k_mbps,
+            res.ssd_score,
+            res.net_ping_ms,
+            res.net_jitter_ms,
+            res.net_score,
+            res.duration_secs
+        );
+        assert!(res.cpu_single_score > 0 && res.cpu_multi_score > 0);
+        assert!(res.gpu_available && res.gpu_score > 0);
+        assert!(res.ssd_seq_read_mbps > 0.0 && res.ssd_seq_write_mbps > 0.0);
+
+        // Clean up smoke entry from bench_history.json
+        let _ = crate::benchmark::delete_benchmark_run(&res.id);
     }
 }

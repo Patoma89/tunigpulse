@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AppSettings,
   AppUpdateInfo,
+  BenchmarkResult,
   CleanExecutionResult,
   CleanScanSummary,
   CrashDoctorReport,
@@ -39,8 +41,8 @@ export async function fetchLiveTelemetry(): Promise<LiveTelemetry> {
   return invoke<LiveTelemetry>("get_live_telemetry");
 }
 
-export async function fetchSupportReport(): Promise<string> {
-  return invoke<string>("generate_support_report");
+export async function fetchSupportReport(privacyMode = false): Promise<string> {
+  return invoke<string>("generate_support_report", { privacyMode });
 }
 
 export async function openDisplaySettings(): Promise<void> {
@@ -253,8 +255,14 @@ export async function checkAppUpdate(): Promise<AppUpdateInfo> {
   return invoke<AppUpdateInfo>("check_app_update");
 }
 
-export async function downloadAndLaunchUpdate(downloadUrl: string): Promise<string> {
-  return invoke<string>("download_and_launch_update", { downloadUrl });
+export async function downloadAndLaunchUpdate(
+  downloadUrl: string,
+  expectedSha256?: string | null
+): Promise<string> {
+  return invoke<string>("download_and_launch_update", {
+    downloadUrl,
+    expectedSha256: expectedSha256 ?? null,
+  });
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
@@ -285,4 +293,38 @@ export async function installEssentialApps(
   wingetIds: string[]
 ): Promise<EssentialInstallResult> {
   return invoke<EssentialInstallResult>("install_essential_apps", { wingetIds });
+}
+
+export async function getAppSettings(): Promise<AppSettings> {
+  return invoke<AppSettings>("get_app_settings");
+}
+
+export async function saveAppSettings(newSettings: AppSettings): Promise<AppSettings> {
+  return invoke<AppSettings>("save_app_settings", { newSettings });
+}
+
+export async function runExpressBenchmark(note?: string): Promise<BenchmarkResult> {
+  return invoke<BenchmarkResult>("run_express_benchmark", {
+    note: note && note.trim().length > 0 ? note.trim() : null,
+  });
+}
+
+export async function getBenchmarkHistory(): Promise<BenchmarkResult[]> {
+  return invoke<BenchmarkResult[]>("get_benchmark_history");
+}
+
+export async function deleteBenchmarkRun(id: string): Promise<BenchmarkResult[]> {
+  return invoke<BenchmarkResult[]>("delete_benchmark_run", { id });
+}
+
+export async function clearBenchmarkHistory(): Promise<void> {
+  return invoke<void>("clear_benchmark_history");
+}
+
+export async function restartAudioServices(): Promise<string> {
+  return invoke<string>("restart_audio_services");
+}
+
+export async function terminateUserProcess(pid: number, name: string): Promise<string> {
+  return invoke<string>("terminate_user_process", { pid, name });
 }

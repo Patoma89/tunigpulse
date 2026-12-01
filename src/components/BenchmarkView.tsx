@@ -1,0 +1,666 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import {
+  Activity,
+  Cpu,
+  Flame,
+  Gauge,
+  HardDrive,
+  History,
+  Loader2,
+  Play,
+  Sparkles,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
+  Wifi,
+} from "lucide-react";
+import {
+  clearBenchmarkHistory,
+  deleteBenchmarkRun,
+  getBenchmarkHistory,
+  runExpressBenchmark,
+} from "../lib/tauri";
+import type { BenchmarkProgressEvent, BenchmarkResult } from "../types/system";
+
+function LiveGpuBenchPulse({ active }: { active: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let animId = 0;
+    let t = 0;
+
+    const draw = () => {
+      const W = 520;
+      const H = 128;
+      canvas.width = W;
+      canvas.height = H;
+
+      ctx.fillStyle = "#060910";
+      ctx.fillRect(0, 0, W, H);
+
+      // Animated grid + shader wave visualization
+      ctx.strokeStyle = "rgba(34, 211, 238, 0.12)";
+      ctx.lineWidth = 1;
+      for (let x = 0; x < W; x += 26) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+        ctx.stroke();
+      }
+      for (let y = 0; y < H; y += 26) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+        ctx.stroke();
+      }
+
+      const speed = active ? 0.08 : 0.025;
+      t += speed;
+
+      for (let layer = 0; layer < 3; layer++) {
+        ctx.beginPath();
+        ctx.strokeStyle =
+          layer === 0 ? "#22d3ee" : layer === 1 ? "#34d399" : "#a78bfa";
+        ctx.lineWidth = layer === 0 ? 2.6 : 1.7;
+
+        for (let x = 0; x <= W; x += 4) {
+          const y =
+            H / 2 +
+            Math.sin(x * 0.022 + t * (1.2 + layer * 0.45) + layer) * (20 + layer * 6) +
+            Math.cos(x * 0.05 - t * 1.4) * 10;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      animId = requestAnimationFrame(draw);
+    };
+
+    animId = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(animId);
+  }, [active]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="w-full h-28 rounded-xl border border-cyan-500/25 block"
+    />
+  );
+}
+
+function DeltaPill({
+  label,
+  current,
+  baseline,
+  inverseBetter = false,
+  suffix = "",
+}: {
+  label: string;
+  current: number;
+  baseline: number;
+  inverseBetter?: boolean;
+  suffix?: string;
+}) {
+  if (!Number.isFinite(baseline) || baseline <= 0 || !Number.isFinite(current)) {
+    return null;
+  }
+  const diff = current - baseline;
+  const pct = (diff / baseline) * 100;
+  const absDiff = Math.abs(diff);
+  const improved = inverseBetter ? diff < -0.5 : pct > 0.5;
+  const degraded = inverseBetter ? diff > 0.5 : pct < -0.5;
+
+  const displayText = suffix
+    ? `${diff > 0 ? "+" : ""}${diff.toFixed(1)}${suffix}`
+    : `${pct > 0 ? "+" : ""}${pct.toFixed(1)}%`;
+
+  return (
+    <div
+      className={`rounded-xl px-3 py-2 border text-xs flex items-center justify-between gap-2 ${
+        improved
+          ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
+          : degraded
+          ? "bg-rose-500/10 border-rose-500/30 text-rose-200"
+          : "bg-white/[0.03] border-white/10 text-zinc-300"
+      }`}
+    >
+      <span className="text-zinc-400">{label}</span>
+      <span className="font-mono font-bold flex items-center gap-1">
+        {improved ? (
+          <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+        ) : degraded ? (
+          <TrendingDown className="w-3.5 h-3.5 text-rose-400" />
+        ) : null}
+        {absDiff < 0.05 && !suffix ? "0.0%" : displayText}
+      </span>
+    </div>
+  );
+}
+
+function CompareBar({
+  label,
+  current,
+  baseline,
+  color,
+}: {
+  label: string;
+  current: number;
+  baseline?: number;
+  color: string;
+}) {
+  const maxVal = Math.max(current, baseline ?? 0, 1);
+  const curPct = Math.min(100, Math.round((current / maxVal) * 100));
+  const basePct = baseline
+    ? Math.min(100, Math.round((baseline / maxVal) * 100))
+    : 0;
+
+  return (
+    <div className="space-y-1.5 text-xs">
+      <div className="flex items-center justify-between">
+        <span className="text-zinc-300 font-medium">{label}</span>
+        <span className="font-mono text-white">
+          {current.toLocaleString()}
+          {baseline !== undefined && (
+            <span className="text-zinc-500 ml-1.5">
+              vs {baseline.toLocaleString()}
+            </span>
+          )}
+        </span>
+      </div>
+      <div className="space-y-1">
+        <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
+          <div
+            className="h-full rounded-full transition-all duration-500"
+            style={{ width: `${curPct}%`, backgroundColor: color }}
+          />
+        </div>
+        {baseline !== undefined && (
+          <div className="h-1.5 rounded-full bg-zinc-900 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-zinc-500/70 transition-all duration-500"
+              style={{ width: `${basePct}%` }}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function BenchmarkView() {
+  const [history, setHistory] = useState<BenchmarkResult[]>([]);
+  const [noteInput, setNoteInput] = useState("");
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState<BenchmarkProgressEvent>({
+    stage: "idle",
+    percent: 0,
+    message: "Listo para evaluar CPU, GPU DirectX 12, SSD y Red.",
+  });
+  const [baselineId, setBaselineId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    void getBenchmarkHistory()
+      .then((items) => setHistory(items))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const unlistenPromise = listen<BenchmarkProgressEvent>(
+      "benchmark-progress",
+      (event) => {
+        setProgress(event.payload);
+      }
+    );
+    return () => {
+      void unlistenPromise.then((u) => u());
+    };
+  }, []);
+
+  const latest = history[0] ?? null;
+  const baseline = useMemo(() => {
+    if (history.length < 2) return null;
+    if (baselineId) {
+      const found = history.find((r) => r.id === baselineId);
+      if (found && found.id !== latest?.id) return found;
+    }
+    return history[1];
+  }, [history, baselineId, latest]);
+
+  const handleRun = async () => {
+    if (running) return;
+    setRunning(true);
+    setErrorMsg(null);
+    setProgress({
+      stage: "cpu",
+      percent: 5,
+      message: "Iniciando Benchmark Express...",
+    });
+    try {
+      const res = await runExpressBenchmark(noteInput);
+      setHistory((prev) => [res, ...prev.filter((x) => x.id !== res.id)].slice(0, 20));
+      setNoteInput("");
+    } catch (err) {
+      setErrorMsg(String(err));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      const updated = await deleteBenchmarkRun(id);
+      setHistory(updated);
+      if (baselineId === id) setBaselineId(null);
+    } catch (err) {
+      setErrorMsg(String(err));
+    }
+  };
+
+  const handleClear = async () => {
+    try {
+      await clearBenchmarkHistory();
+      setHistory([]);
+      setBaselineId(null);
+    } catch (err) {
+      setErrorMsg(String(err));
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Launcher Banner */}
+      <section className="glass-panel rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-cyan-500/15 border border-cyan-500/25">
+              <Gauge className="w-5 h-5 text-cyan-400" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-white">
+                Benchmark Express Nativo (CPU + GPU DirectX 12 + SSD + Red)
+              </h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Prueba real en ~9 segundos sin techo de VSync/Hz. Ideal para comparar Antes vs. Después al activar XMP, ReBAR o cambiar pasta térmica.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={noteInput}
+              disabled={running}
+              onChange={(e) => setNoteInput(e.target.value)}
+              placeholder="Etiqueta (ej: Con XMP + ReBAR)"
+              className="px-3 py-2 rounded-xl bg-[#090c12] border border-white/10 text-xs text-white w-56 focus:outline-none focus:border-cyan-500/50"
+            />
+            <button
+              disabled={running}
+              onClick={() => void handleRun()}
+              className="px-5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 text-xs font-bold flex items-center gap-2 cursor-pointer"
+            >
+              {running ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Play className="w-4 h-4" />
+              )}
+              {running ? "Ejecutando..." : "Iniciar Benchmark (~9s)"}
+            </button>
+          </div>
+        </div>
+
+        {running && (
+          <div className="space-y-3 pt-2 border-t border-white/8">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-cyan-300 font-medium">{progress.message}</span>
+              <span className="font-mono text-white font-bold">{progress.percent}%</span>
+            </div>
+            <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-300"
+                style={{ width: `${progress.percent}%` }}
+              />
+            </div>
+            <LiveGpuBenchPulse active={progress.stage === "gpu"} />
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
+            {errorMsg}
+          </div>
+        )}
+      </section>
+
+      {latest && (
+        <>
+          {/* Hero Score + Before vs After */}
+          <section className="glass-panel rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-emerald-500/20 border border-cyan-400/35 flex flex-col items-center justify-center shrink-0">
+                  <span className="text-2xl font-extrabold text-white tabular-nums">
+                    {latest.overallScore.toLocaleString()}
+                  </span>
+                  <span className="text-[10px] text-cyan-300 font-bold uppercase tracking-wider">
+                    SCORE
+                  </span>
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 flex items-center gap-1">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {latest.tierLabel}
+                    </span>
+                    {latest.note && (
+                      <span className="px-2.5 py-0.5 rounded-full text-xs bg-white/5 text-zinc-200 border border-white/10">
+                        {latest.note}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-zinc-400 mt-1.5">
+                    Última corrida: {latest.timestamp} · Duración {latest.durationSecs}s · Podés incluir este puntaje en tu Spec Card PNG.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {baseline && (
+              <div className="pt-3 border-t border-white/8 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-cyan-200">
+                    Comparador Antes vs. Después (vs.{" "}
+                    {baseline.note ? `"${baseline.note}"` : baseline.timestamp})
+                  </span>
+                  <span className="text-zinc-500">
+                    Seleccioná cualquier corrida del historial abajo para comparar
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  <DeltaPill
+                    label="Score Global"
+                    current={latest.overallScore}
+                    baseline={baseline.overallScore}
+                  />
+                  <DeltaPill
+                    label="CPU Multi"
+                    current={latest.cpuMultiScore}
+                    baseline={baseline.cpuMultiScore}
+                  />
+                  <DeltaPill
+                    label="GPU DX12"
+                    current={latest.gpuScore}
+                    baseline={baseline.gpuScore}
+                  />
+                  <DeltaPill
+                    label="SSD"
+                    current={latest.ssdScore}
+                    baseline={baseline.ssdScore}
+                  />
+                  {latest.gpuPeakTempC !== null &&
+                    baseline.gpuPeakTempC !== null && (
+                      <DeltaPill
+                        label="Temp Pico GPU"
+                        current={latest.gpuPeakTempC}
+                        baseline={baseline.gpuPeakTempC}
+                        inverseBetter
+                        suffix="°C"
+                      />
+                    )}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* 4 Subsystem Detail Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+            {/* CPU */}
+            <div className="glass-panel rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                  <Cpu className="w-4 h-4" />
+                  Procesador
+                </span>
+                <span className="text-[11px] text-zinc-400 font-mono">
+                  {latest.cpuThreadsUsed} hilos
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-xl bg-white/[0.03] p-2.5 border border-white/6">
+                  <span className="text-zinc-500 block">Single-Core</span>
+                  <strong className="text-lg text-white tabular-nums">
+                    {latest.cpuSingleScore.toLocaleString()}
+                  </strong>
+                </div>
+                <div className="rounded-xl bg-white/[0.03] p-2.5 border border-white/6">
+                  <span className="text-zinc-500 block">Multi-Core</span>
+                  <strong className="text-lg text-cyan-300 tabular-nums">
+                    {latest.cpuMultiScore.toLocaleString()}
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            {/* GPU DX12 */}
+            <div className="glass-panel rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                  <Flame className="w-4 h-4" />
+                  GPU ({latest.gpuBackend})
+                </span>
+                {latest.gpuPeakTempC !== null && (
+                  <span className="text-[11px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 font-mono">
+                    Pico {latest.gpuPeakTempC.toFixed(0)}°C
+                  </span>
+                )}
+              </div>
+              {latest.gpuAvailable ? (
+                <>
+                  <div>
+                    <strong className="text-2xl text-white tabular-nums">
+                      {latest.gpuScore.toLocaleString()}
+                    </strong>
+                    <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                      {latest.gpuName}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-zinc-300 pt-1 border-t border-white/6 font-mono">
+                    <span>{latest.gpuGflopsEst.toFixed(0)} GFLOPS est.</span>
+                    <span>VRAM {latest.gpuVramBwGbps.toFixed(1)} GB/s</span>
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-amber-300">
+                  {latest.gpuError ?? "GPU DirectX 12 no disponible."}
+                </p>
+              )}
+            </div>
+
+            {/* SSD */}
+            <div className="glass-panel rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-violet-300 flex items-center gap-1.5">
+                  <HardDrive className="w-4 h-4" />
+                  Disco Principal
+                </span>
+                <span className="text-xs font-mono text-white font-bold">
+                  {latest.ssdScore.toLocaleString()} pts
+                </span>
+              </div>
+              <div className="space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-zinc-400">Lectura Sec.</span>
+                  <strong className="font-mono text-white">
+                    {latest.ssdSeqReadMbps.toFixed(0)} MB/s
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-zinc-400">Escritura Sec.</span>
+                  <strong className="font-mono text-white">
+                    {latest.ssdSeqWriteMbps.toFixed(0)} MB/s
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-zinc-400">Lectura 4K Aleat.</span>
+                  <strong className="font-mono text-violet-300">
+                    {latest.ssdRand4kMbps.toFixed(1)} MB/s
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            {/* Network */}
+            <div className="glass-panel rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+                  <Wifi className="w-4 h-4" />
+                  Red Express
+                </span>
+                <span className="text-xs font-mono text-white font-bold">
+                  {latest.netScore}/1000
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-xl bg-white/[0.03] p-2.5 border border-white/6">
+                  <span className="text-zinc-500 block">Ping 1.1.1.1</span>
+                  <strong className="text-base text-white tabular-nums">
+                    {latest.netPingMs !== null ? `${latest.netPingMs} ms` : "N/D"}
+                  </strong>
+                </div>
+                <div className="rounded-xl bg-white/[0.03] p-2.5 border border-white/6">
+                  <span className="text-zinc-500 block">Jitter</span>
+                  <strong className="text-base text-sky-300 tabular-nums">
+                    {latest.netJitterMs !== null ? `${latest.netJitterMs} ms` : "N/D"}
+                  </strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Visual Comparison Bars + History */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="glass-panel rounded-2xl p-5 space-y-4">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Activity className="w-4 h-4 text-cyan-400" />
+                Desglose Visual {baseline ? "(Última vs. Referencia)" : ""}
+              </h3>
+              <div className="space-y-3">
+                <CompareBar
+                  label="CPU Single-Core"
+                  current={latest.cpuSingleScore}
+                  baseline={baseline?.cpuSingleScore}
+                  color="#22d3ee"
+                />
+                <CompareBar
+                  label="CPU Multi-Core"
+                  current={latest.cpuMultiScore}
+                  baseline={baseline?.cpuMultiScore}
+                  color="#38bdf8"
+                />
+                <CompareBar
+                  label="GPU DirectX 12"
+                  current={latest.gpuScore}
+                  baseline={baseline?.gpuScore}
+                  color="#34d399"
+                />
+                <CompareBar
+                  label="Almacenamiento SSD"
+                  current={latest.ssdScore}
+                  baseline={baseline?.ssdScore}
+                  color="#a78bfa"
+                />
+              </div>
+            </section>
+
+            <section className="glass-panel rounded-2xl p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <History className="w-4 h-4 text-amber-400" />
+                  Historial de Corridas ({history.length})
+                </h3>
+                {history.length > 0 && (
+                  <button
+                    onClick={() => void handleClear()}
+                    className="text-[11px] text-zinc-400 hover:text-rose-300 cursor-pointer"
+                  >
+                    Limpiar todo
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                {history.map((run, idx) => {
+                  const isLatest = idx === 0;
+                  const isSelectedBase = baseline?.id === run.id;
+                  return (
+                    <div
+                      key={run.id}
+                      className={`rounded-xl p-3 border text-xs flex items-center justify-between gap-2 ${
+                        isLatest
+                          ? "bg-cyan-500/10 border-cyan-500/30"
+                          : isSelectedBase
+                          ? "bg-amber-500/10 border-amber-500/30"
+                          : "bg-white/[0.02] border-white/8"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <strong className="text-white font-mono">
+                            {run.overallScore.toLocaleString()} pts
+                          </strong>
+                          {run.note && (
+                            <span className="px-1.5 py-0.5 rounded bg-white/5 text-cyan-200 truncate">
+                              {run.note}
+                            </span>
+                          )}
+                          {isLatest && (
+                            <span className="text-[10px] text-cyan-300 font-bold">
+                              ÚLTIMA
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-zinc-400 font-mono truncate">
+                          {run.timestamp} · CPU {run.cpuMultiScore} · GPU {run.gpuScore} · SSD {run.ssdScore}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {!isLatest && (
+                          <button
+                            onClick={() => setBaselineId(run.id)}
+                            className={`px-2 py-1 rounded-lg text-[11px] border cursor-pointer ${
+                              isSelectedBase
+                                ? "bg-amber-500/20 text-amber-200 border-amber-500/40"
+                                : "bg-white/5 text-zinc-300 border-white/10 hover:bg-white/10"
+                            }`}
+                          >
+                            Comparar
+                          </button>
+                        )}
+                        <button
+                          onClick={() => void handleDelete(run.id)}
+                          title="Eliminar corrida"
+                          className="p-1.5 rounded-lg hover:bg-rose-500/20 text-zinc-500 hover:text-rose-300 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

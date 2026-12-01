@@ -7,7 +7,7 @@ use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use sysinfo::{ProcessesToUpdate, System};
+use sysinfo::{Pid, ProcessesToUpdate, System};
 use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_BINARY};
 use winreg::{RegKey, RegValue};
 
@@ -39,6 +39,8 @@ pub struct ActiveBoostSession {
     pub paused_wsearch: bool,
     pub closed_apps: Vec<ClosedAppRecord>,
     pub estimated_freed_mb: f64,
+    #[serde(default)]
+    pub auto_triggered_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -95,6 +97,13 @@ pub fn is_protected_process(exe_name: &str) -> bool {
     let lower = exe_name.trim().to_lowercase();
     let exact_protected = [
         "system",
+        "system idle process",
+        "registry",
+        "memory compression",
+        "ntoskrnl.exe",
+        "smss.exe",
+        "wininit.exe",
+        "services.exe",
         "explorer.exe",
         "dwm.exe",
         "csrss.exe",
@@ -104,6 +113,18 @@ pub fn is_protected_process(exe_name: &str) -> bool {
         "audiodg.exe",
         "ctfmon.exe",
         "taskmgr.exe",
+        "fontdrvhost.exe",
+        "sihost.exe",
+        "taskhostw.exe",
+        "runtimebroker.exe",
+        "shellexperiencehost.exe",
+        "startmenuexperiencehost.exe",
+        "searchhost.exe",
+        "conhost.exe",
+        "spoolsv.exe",
+        "dllhost.exe",
+        "applicationframehost.exe",
+        "textinputhost.exe",
         "tunigpulse.exe",
         "msedgewebview2.exe",
         "discord.exe",
@@ -140,7 +161,7 @@ fn boost_session_path() -> PathBuf {
     app_data_dir().join("active_boost_session.json")
 }
 
-fn load_active_session() -> Option<ActiveBoostSession> {
+pub fn load_active_session() -> Option<ActiveBoostSession> {
     let raw = fs::read_to_string(boost_session_path()).ok()?;
     serde_json::from_str::<ActiveBoostSession>(&raw).ok()
 }
@@ -243,6 +264,14 @@ pub fn activate_gaming_boost(
     app_exes: Vec<String>,
     pause_search_indexer: bool,
 ) -> Result<GamingBoostState, String> {
+    activate_gaming_boost_with_trigger(app_exes, pause_search_indexer, None)
+}
+
+pub fn activate_gaming_boost_with_trigger(
+    app_exes: Vec<String>,
+    pause_search_indexer: bool,
+    auto_triggered_by: Option<String>,
+) -> Result<GamingBoostState, String> {
     let current = get_gaming_boost_state(None);
     let mut closed_apps: Vec<ClosedAppRecord> = Vec::new();
     let mut estimated_freed_mb = 0.0;
@@ -296,10 +325,89 @@ pub fn activate_gaming_boost(
         paused_wsearch,
         closed_apps,
         estimated_freed_mb: (estimated_freed_mb * 10.0).round() / 10.0,
+        auto_triggered_by,
     };
     save_active_session(&session)?;
 
     Ok(get_gaming_boost_state(None))
+}
+
+pub fn detect_running_watched_game(watched_exes: &[String]) -> Option<String> {
+    if watched_exes.is_empty() {
+        return None;
+    }
+    let mut sys = System::new();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    for proc_info in sys.processes().values() {
+        let pname = proc_info.name().to_string_lossy();
+        for target in watched_exes {
+            let t = target.trim();
+            if !t.is_empty() && pname.eq_ignore_ascii_case(t) {
+                return Some(pname.to_string());
+            }
+        }
+    }
+    None
+}
+
+pub fn terminate_user_process(pid: u32, expected_name: &str) -> Result<String, String> {
+    if pid <= 4 {
+        return Err("Proceso crítico del kernel protegido: no se puede cerrar.".to_string());
+    }
+    if pid == std::process::id() {
+        return Err("No podés cerrar TunigPulse desde el radar de procesos.".to_string());
+    }
+
+    let mut sys = System::new();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    let target_pid = Pid::from_u32(pid);
+    let proc_info = sys
+        .process(target_pid)
+        .ok_or_else(|| format!("El proceso {} (PID {}) ya no está en ejecución.", expected_name, pid))?;
+
+    let actual_name = proc_info.name().to_string_lossy().to_string();
+    if !actual_name.eq_ignore_ascii_case(expected_name.trim()) {
+        return Err(format!(
+            "El PID {} ahora corresponde a '{}' y no a '{}'. Refrescando por seguridad.",
+            pid, actual_name, expected_name
+        ));
+    }
+    if is_protected_process(&actual_name) {
+        return Err(format!(
+            "'{}' está protegido por seguridad de Windows/Anti-Cheat.",
+            actual_name
+        ));
+    }
+
+    if proc_info.kill() {
+        Ok(format!("Proceso '{}' (PID {}) cerrado.", actual_name, pid))
+    } else {
+        Err(format!(
+            "Windows rechazó el cierre de '{}' (puede requerir Administrador).",
+            actual_name
+        ))
+    }
+}
+
+pub fn restart_windows_audio_services() -> Result<String, String> {
+    if !crate::maintenance::is_running_as_admin() {
+        return Err(
+            "Audio Quick-Fix requiere permisos de Administrador para reiniciar el servicio de Audio de Windows."
+                .to_string(),
+        );
+    }
+
+    run_powershell(
+        r#"
+$ErrorActionPreference = 'Stop'
+Restart-Service -Name 'Audiosrv' -Force -ErrorAction Stop
+Restart-Service -Name 'AudioEndpointBuilder' -Force -ErrorAction SilentlyContinue
+Start-Service -Name 'Audiosrv' -ErrorAction SilentlyContinue
+Write-Output 'OK'
+"#,
+    )?;
+
+    Ok("Servicios de Audio (Audiosrv & AudioEndpointBuilder) reiniciados correctamente.".to_string())
 }
 
 pub fn deactivate_gaming_boost(relaunch_apps: bool) -> Result<GamingBoostState, String> {
@@ -493,6 +601,10 @@ mod tests {
         assert!(is_protected_process("RazerCentralService.exe"));
         assert!(is_protected_process("vgc.exe"));
         assert!(is_protected_process("EasyAntiCheat_EOS.exe"));
+        assert!(is_protected_process("explorer.exe"));
+        assert!(is_protected_process("dwm.exe"));
+        assert!(is_protected_process("RuntimeBroker.exe"));
+        assert!(is_protected_process("StartMenuExperienceHost.exe"));
         assert!(!is_protected_process("EpicGamesLauncher.exe"));
         assert!(!is_protected_process("CCXProcess.exe"));
     }

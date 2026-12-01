@@ -118,6 +118,10 @@ pub struct DiskInfo {
     pub temperature_c: Option<i32>,
     pub read_errors: Option<u64>,
     pub write_errors: Option<u64>,
+    pub power_on_hours: Option<u64>,
+    pub temp_max_c: Option<i32>,
+    pub start_stop_count: Option<u64>,
+    pub smart_available: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -233,6 +237,7 @@ pub struct TopProcessInfo {
     pub pid: u32,
     pub cpu_percent: f32,
     pub memory_mb: f64,
+    pub can_close: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

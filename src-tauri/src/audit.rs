@@ -604,6 +604,10 @@ mod tests {
                 temperature_c: Some(41),
                 read_errors: Some(0),
                 write_errors: Some(0),
+                power_on_hours: Some(1240),
+                temp_max_c: Some(54),
+                start_stop_count: Some(420),
+                smart_available: true,
             }],
             monitors: vec![MonitorInfo {
                 device_name: "\\\\.\\DISPLAY1".to_string(),

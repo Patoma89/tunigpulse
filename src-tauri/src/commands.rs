@@ -1,4 +1,5 @@
 use crate::audit::evaluate_audit;
+use crate::benchmark::{self, BenchmarkProgressEvent, BenchmarkResult};
 use crate::cleaner::{
     self, CleanExecutionResult, CleanScanSummary, DismCleanupResult, SpaceRadarResult,
 };
@@ -18,15 +19,17 @@ use crate::network::{
 };
 use crate::powershell::run_powershell;
 use crate::security::{self, SecurityCenterState};
+use crate::settings::{self, AppSettings};
 use crate::thermals::{self, ThermalSnapshot};
 use crate::tweaks::{self, TweakActionResult, TweakItem};
 use crate::updater::{self, AppUpdateInfo};
+use std::collections::HashSet;
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use sysinfo::{Networks, ProcessRefreshKind, ProcessesToUpdate, System};
-use tauri::State;
+use tauri::{Emitter, State};
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
@@ -67,44 +70,15 @@ impl AppState {
     }
 }
 
-fn poll_nvidia_smi_cached(state: &AppState) -> Option<(i32, u32)> {
+fn poll_gpu_live_cached(state: &AppState) -> Option<(i32, Option<u32>)> {
     let mut guard = state.last_gpu_poll.lock().ok()?;
     if guard.0.elapsed() < Duration::from_secs(4) {
-        return guard.1;
+        return guard.1.map(|(t, u)| (t, Some(u)));
     }
 
-    let output = Command::new("nvidia-smi")
-        .args([
-            "--query-gpu=temperature.gpu,utilization.gpu",
-            "--format=csv,noheader,nounits",
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
-
-    let parsed = match output {
-        Ok(out) if out.status.success() => {
-            let line = String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let parts: Vec<&str> = line.split(',').map(|s| s.trim()).collect();
-            if parts.len() >= 2 {
-                let temp = parts[0].parse::<i32>().ok();
-                let util = parts[1].parse::<u32>().ok();
-                match (temp, util) {
-                    (Some(t), Some(u)) => Some((t, u)),
-                    _ => None,
-                }
-            } else {
-                None
-            }
-        }
-        _ => None,
-    };
-
-    *guard = (Instant::now(), parsed);
+    let parsed = thermals::poll_gpu_quick().map(|g| (g.temp_c.round() as i32, g.gpu_util_percent));
+    let stored = parsed.map(|(t, u)| (t, u.unwrap_or(0)));
+    *guard = (Instant::now(), stored);
     parsed
 }
 
@@ -168,19 +142,25 @@ pub fn get_live_telemetry(state: State<'_, AppState>) -> Result<LiveTelemetry, S
     };
 
     let cpu_cores = sys.cpus().len().max(1) as f32;
-    let mut procs: Vec<TopProcessInfo> = sys
+    let self_pid = std::process::id();
+    let mut all_procs: Vec<TopProcessInfo> = sys
         .processes()
         .iter()
         .filter(|(_, p)| p.pid().as_u32() > 4)
-        .map(|(pid, p)| TopProcessInfo {
-            name: p.name().to_string_lossy().to_string(),
-            pid: pid.as_u32(),
-            cpu_percent: ((p.cpu_usage() / cpu_cores) * 10.0).round() / 10.0,
-            memory_mb: (p.memory() as f64 / (1024.0 * 1024.0) * 10.0).round() / 10.0,
+        .map(|(pid, p)| {
+            let name = p.name().to_string_lossy().to_string();
+            let pid_u32 = pid.as_u32();
+            TopProcessInfo {
+                can_close: !gaming::is_protected_process(&name) && pid_u32 != self_pid,
+                name,
+                pid: pid_u32,
+                cpu_percent: ((p.cpu_usage() / cpu_cores) * 10.0).round() / 10.0,
+                memory_mb: (p.memory() as f64 / (1024.0 * 1024.0) * 10.0).round() / 10.0,
+            }
         })
         .collect();
 
-    procs.sort_by(|a, b| {
+    all_procs.sort_by(|a, b| {
         b.cpu_percent
             .partial_cmp(&a.cpu_percent)
             .unwrap_or(std::cmp::Ordering::Equal)
@@ -190,7 +170,28 @@ pub fn get_live_telemetry(state: State<'_, AppState>) -> Result<LiveTelemetry, S
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
     });
-    procs.truncate(5);
+
+    let mut procs: Vec<TopProcessInfo> = Vec::with_capacity(10);
+    let mut seen_pids: HashSet<u32> = HashSet::new();
+    for p in all_procs.iter().take(5) {
+        if seen_pids.insert(p.pid) {
+            procs.push(p.clone());
+        }
+    }
+
+    all_procs.sort_by(|a, b| {
+        b.memory_mb
+            .partial_cmp(&a.memory_mb)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    for p in all_procs.into_iter().take(6) {
+        if procs.len() >= 10 {
+            break;
+        }
+        if seen_pids.insert(p.pid) {
+            procs.push(p);
+        }
+    }
 
     drop(sys);
 
@@ -220,7 +221,7 @@ pub fn get_live_telemetry(state: State<'_, AppState>) -> Result<LiveTelemetry, S
         )
     };
 
-    let gpu_live = poll_nvidia_smi_cached(&state);
+    let gpu_live = poll_gpu_live_cached(&state);
 
     Ok(LiveTelemetry {
         cpu_usage_percent,
@@ -230,13 +231,112 @@ pub fn get_live_telemetry(state: State<'_, AppState>) -> Result<LiveTelemetry, S
         net_rx_kbps,
         net_tx_kbps,
         gpu_temp_c: gpu_live.map(|v| v.0),
-        gpu_usage_percent: gpu_live.map(|v| v.1),
+        gpu_usage_percent: gpu_live.and_then(|v| v.1),
         top_processes: procs,
     })
 }
 
+fn replace_case_insensitive_ascii(text: &str, needle: &str, replacement: &str, boundary_only: bool) -> String {
+    if needle.is_empty() {
+        return text.to_string();
+    }
+    let lower_text = text.to_lowercase();
+    let lower_needle = needle.to_lowercase();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+
+    while i < text.len() {
+        if let Some(pos) = lower_text[i..].find(&lower_needle) {
+            let start = i + pos;
+            let end = start + lower_needle.len();
+            if boundary_only {
+                let prev_alnum = text[..start]
+                    .chars()
+                    .next_back()
+                    .map(|c| c.is_ascii_alphanumeric())
+                    .unwrap_or(false);
+                let next_alnum = text[end..]
+                    .chars()
+                    .next()
+                    .map(|c| c.is_ascii_alphanumeric())
+                    .unwrap_or(false);
+                if prev_alnum || next_alnum {
+                    out.push_str(&text[i..end]);
+                    i = end;
+                    continue;
+                }
+            }
+            out.push_str(&text[i..start]);
+            out.push_str(replacement);
+            i = end;
+        } else {
+            out.push_str(&text[i..]);
+            break;
+        }
+    }
+    out
+}
+
+fn is_private_ipv4_token(token: &str) -> bool {
+    let parts: Vec<&str> = token.split('.').collect();
+    if parts.len() != 4 {
+        return false;
+    }
+    let Ok(a) = parts[0].parse::<u8>() else { return false; };
+    let Ok(b) = parts[1].parse::<u8>() else { return false; };
+    let Ok(_c) = parts[2].parse::<u8>() else { return false; };
+    let Ok(_d) = parts[3].parse::<u8>() else { return false; };
+
+    a == 10 || (a == 192 && b == 168) || (a == 172 && (16..=31).contains(&b))
+}
+
+pub fn redact_sensitive_text(input: &str, hostname: &str, username: &str) -> String {
+    let mut text = input.to_string();
+    let uname = username.trim();
+    if !uname.is_empty() {
+        let user_path = format!(r"C:\Users\{}", uname);
+        text = replace_case_insensitive_ascii(&text, &user_path, r"C:\Users\[OCULTO]", false);
+    }
+
+    let host = hostname.trim();
+    if host.len() >= 3 && !host.eq_ignore_ascii_case("PC") {
+        text = replace_case_insensitive_ascii(&text, host, "[PC-OCULTA]", true);
+    }
+
+    // Replace private IPv4 literals while preserving driver version strings or public DNS
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut idx = 0;
+    while idx < bytes.len() {
+        if bytes[idx].is_ascii_digit() {
+            let mut end = idx;
+            while end < bytes.len() && (bytes[end].is_ascii_digit() || bytes[end] == b'.') {
+                end += 1;
+            }
+            let cand = &text[idx..end];
+            let prev_ok = idx == 0 || (!bytes[idx - 1].is_ascii_alphanumeric() && bytes[idx - 1] != b'.');
+            let next_ok = end == bytes.len() || (!bytes[end].is_ascii_alphanumeric() && bytes[end] != b'.');
+            if prev_ok && next_ok && is_private_ipv4_token(cand) {
+                out.push_str("[IP-LOCAL]");
+            } else {
+                out.push_str(cand);
+            }
+            idx = end;
+        } else {
+            let ch = text[idx..].chars().next().unwrap();
+            out.push(ch);
+            idx += ch.len_utf8();
+        }
+    }
+
+    out
+}
+
 #[tauri::command]
-pub async fn generate_support_report(state: State<'_, AppState>) -> Result<String, String> {
+pub async fn generate_support_report(
+    privacy_mode: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
     let audit = get_system_audit(false, state).await?;
 
     let (events_text, net_summary, drivers_summary) = tokio::task::spawn_blocking(|| {
@@ -389,7 +489,7 @@ $lines -join "`n"
             .join("\n")
     };
 
-    let report = format!(
+    let mut report = format!(
         "```markdown\n# TunigPulse — Reporte de Diagnóstico (Score: {}/100)\nFecha: {} | OS: {} (Build {}) | Uptime: {:.1}h\n\n## Hardware\n- CPU: {} ({}C/{}T)\n- GPU: {}\n- RAM: {:.0} GB {} @ {} MT/s ({})\n- Monitores: {}\n- Energía: {} | GameMode: {} | GameDVR: {}\n\n## Red y Adaptador\n{}\n\n## Drivers Clave\n{}\n\n## Discos\n{}\n\n## Hallazgos de Auditoría\n{}\n\n## Últimos Minidumps (BSOD)\n{}\n\n## Eventos Críticos / Errores (Últimos 3 días)\n{}\n```",
         audit.health_score,
         p.scanned_at,
@@ -415,6 +515,11 @@ $lines -join "`n"
         minidumps_str,
         events_text
     );
+
+    if privacy_mode.unwrap_or(false) {
+        let username = std::env::var("USERNAME").unwrap_or_default();
+        report = redact_sensitive_text(&report, &p.os.hostname, &username);
+    }
 
     Ok(report)
 }
@@ -807,7 +912,10 @@ pub async fn get_thermal_snapshot(
             let mut existing_ids: std::collections::HashSet<String> =
                 merged.sensors.iter().map(|s| s.id.clone()).collect();
             for s in &cached.sensors {
-                if s.source != "NVIDIA NVML" && existing_ids.insert(s.id.clone()) {
+                if s.source != "NVIDIA NVML"
+                    && s.source != "AMD ADL"
+                    && existing_ids.insert(s.id.clone())
+                {
                     merged.sensors.push(s.clone());
                 }
             }
@@ -827,10 +935,24 @@ pub async fn check_app_update() -> Result<AppUpdateInfo, String> {
 }
 
 #[tauri::command]
-pub async fn download_and_launch_update(download_url: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || updater::download_and_launch_update(&download_url))
-        .await
-        .map_err(|e| format!("Task join error: {}", e))?
+pub async fn download_and_launch_update(
+    download_url: String,
+    expected_sha256: Option<String>,
+    app: tauri::AppHandle,
+) -> Result<String, String> {
+    let msg = tokio::task::spawn_blocking(move || {
+        updater::download_and_launch_update(&download_url, expected_sha256.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))??;
+
+    // Exit cleanly so the NSIS installer can overwrite tunigpulse.exe without file lock
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        app.exit(0);
+    });
+
+    Ok(msg)
 }
 
 #[tauri::command]
@@ -878,4 +1000,88 @@ pub async fn install_essential_apps(
     tokio::task::spawn_blocking(move || debloat::install_essential_apps(winget_ids))
         .await
         .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+pub fn get_app_settings() -> AppSettings {
+    settings::load_settings()
+}
+
+#[tauri::command]
+pub fn save_app_settings(new_settings: AppSettings) -> Result<AppSettings, String> {
+    settings::save_settings(&new_settings)?;
+    Ok(settings::load_settings())
+}
+
+#[tauri::command]
+pub async fn run_express_benchmark(
+    note: Option<String>,
+    app: tauri::AppHandle,
+) -> Result<BenchmarkResult, String> {
+    tokio::task::spawn_blocking(move || {
+        benchmark::run_express_benchmark(note, |stage, percent, message| {
+            let _ = app.emit(
+                "benchmark-progress",
+                BenchmarkProgressEvent {
+                    stage: stage.to_string(),
+                    percent,
+                    message: message.to_string(),
+                },
+            );
+        })
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+pub fn get_benchmark_history() -> Vec<BenchmarkResult> {
+    benchmark::load_benchmark_history()
+}
+
+#[tauri::command]
+pub fn delete_benchmark_run(id: String) -> Result<Vec<BenchmarkResult>, String> {
+    benchmark::delete_benchmark_run(&id)
+}
+
+#[tauri::command]
+pub fn clear_benchmark_history() -> Result<(), String> {
+    benchmark::clear_benchmark_history()
+}
+
+#[tauri::command]
+pub async fn restart_audio_services() -> Result<String, String> {
+    tokio::task::spawn_blocking(gaming::restart_windows_audio_services)
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+pub async fn terminate_user_process(pid: u32, name: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || gaming::terminate_user_process(pid, &name))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn privacy_mode_redacts_pii_but_keeps_hardware_and_public_dns() {
+        let raw = "Host: PATOMA-RIG | Path: C:\\Users\\Patoma89\\AppData\\Local | GW: 192.168.1.1 | Lan: 10.0.0.15 | VPN: 172.20.1.5 | DNS: 1.1.1.1, 8.8.8.8 | Driver: 32.0.16.2114 | Ryzen 7 9800X3D";
+        let redacted = redact_sensitive_text(raw, "PATOMA-RIG", "Patoma89");
+        assert!(!redacted.contains("PATOMA-RIG"));
+        assert!(!redacted.contains("Patoma89"));
+        assert!(!redacted.contains("192.168.1.1"));
+        assert!(!redacted.contains("10.0.0.15"));
+        assert!(!redacted.contains("172.20.1.5"));
+        assert!(redacted.contains("[PC-OCULTA]"));
+        assert!(redacted.contains(r"C:\Users\[OCULTO]"));
+        assert!(redacted.contains("[IP-LOCAL]"));
+        assert!(redacted.contains("1.1.1.1"));
+        assert!(redacted.contains("8.8.8.8"));
+        assert!(redacted.contains("32.0.16.2114"));
+        assert!(redacted.contains("Ryzen 7 9800X3D"));
+    }
 }

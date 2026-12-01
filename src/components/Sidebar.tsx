@@ -4,6 +4,7 @@ import {
   CircuitBoard,
   Cpu,
   Gamepad2,
+  Gauge,
   PackageX,
   Palette,
   ShieldCheck,
@@ -38,6 +39,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "dashboard", label: "Resumen & Diagnóstico", icon: Activity },
   { id: "hardware", label: "Mi Hardware", icon: CircuitBoard },
   { id: "thermals", label: "Temperaturas", icon: Thermometer },
+  { id: "benchmark", label: "Benchmark Express", icon: Gauge },
   { id: "cleaner", label: "Limpieza & Espacio", icon: Trash2 },
   { id: "tweaks", label: "Optimización Smart", icon: Sparkles },
   { id: "gaming", label: "Modo Juego & Inicio", icon: Gamepad2 },
@@ -186,7 +188,7 @@ export function Sidebar({
                   {isAdmin ? "Admin" : "Estándar"}
                 </span>
               )}
-              <span className="text-cyan-400/80">v1.2.1</span>
+              <span className="text-cyan-400/80">v1.3.0</span>
             </span>
           </div>
           <button

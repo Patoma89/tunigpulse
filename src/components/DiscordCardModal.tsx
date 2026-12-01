@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Download, Share2, X } from "lucide-react";
+import { Check, Copy, Download, EyeOff, Gauge, Share2, X } from "lucide-react";
 import { getSkinById, SKINS, type SkinId } from "../lib/skins";
-import type { SystemAuditResponse } from "../types/system";
+import { getAppSettings, getBenchmarkHistory } from "../lib/tauri";
+import type { BenchmarkResult, SystemAuditResponse } from "../types/system";
 
 interface DiscordCardModalProps {
   audit: SystemAuditResponse;
@@ -25,7 +26,8 @@ function fitText(
 function drawFlexCard(
   canvas: HTMLCanvasElement,
   audit: SystemAuditResponse,
-  skinId: SkinId
+  skinId: SkinId,
+  latestBench: BenchmarkResult | null
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -97,7 +99,7 @@ function drawFlexCard(
   ctx.fill();
   ctx.fillStyle = theme.brandColor;
   ctx.font = "700 13px 'Segoe UI', sans-serif";
-  ctx.fillText("v1.2.1", 290, 81);
+  ctx.fillText("v1.3.0", 290, 81);
 
   ctx.fillStyle = "#94a3b8";
   ctx.font = "500 17px 'Segoe UI', sans-serif";
@@ -281,7 +283,16 @@ function drawFlexCard(
     ? Number((currentCFree - audit.baseline.initialCFreeGb).toFixed(1))
     : 0;
 
-  if (scoreDelta > 0 || diskDelta >= 0.5) {
+  if (latestBench) {
+    ctx.fillStyle = "rgba(34, 211, 238, 0.12)";
+    ctx.beginPath();
+    ctx.roundRect(64, 662, W - 128, 30, 10);
+    ctx.fill();
+    ctx.fillStyle = "#67e8f9";
+    ctx.font = "700 13px 'Segoe UI', sans-serif";
+    const benchLine = `BENCHMARK EXPRESS: ${latestBench.overallScore.toLocaleString()} PTS (${latestBench.tierLabel})  ·  CPU ${latestBench.cpuMultiScore}  ·  GPU ${latestBench.gpuScore} (${latestBench.gpuBackend})  ·  SSD ${latestBench.ssdSeqReadMbps.toFixed(0)} MB/s`;
+    ctx.fillText(fitText(ctx, benchLine, W - 156), 80, 682);
+  } else if (scoreDelta > 0 || diskDelta >= 0.5) {
     const parts: string[] = [];
     if (scoreDelta > 0) parts.push(`+${scoreDelta} SCORE`);
     if (diskDelta >= 0.5) parts.push(`+${diskDelta} GB EN C:`);
@@ -295,17 +306,17 @@ function drawFlexCard(
   ctx.fillText(
     fitText(
       ctx,
-      `Generado con TunigPulse v1.2.1 · por Patoma89 · ${p.scannedAt}`,
+      `Generado con TunigPulse v1.3.0 · por Patoma89 · ${p.scannedAt}`,
       820
     ),
     64,
-    712
+    716
   );
 
   ctx.textAlign = "right";
   ctx.fillStyle = theme.brandColor;
   ctx.font = "600 14px 'Segoe UI', sans-serif";
-  ctx.fillText("patoma89.github.io/tunigpulse", W - 64, 712);
+  ctx.fillText("patoma89.github.io/tunigpulse", W - 64, 716);
   ctx.textAlign = "left";
 }
 
@@ -316,15 +327,32 @@ export function DiscordCardModal({
 }: DiscordCardModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [previewSkin, setPreviewSkin] = useState<SkinId>(skinId);
+  const [latestBench, setLatestBench] = useState<BenchmarkResult | null>(null);
+  const [includeBenchmark, setIncludeBenchmark] = useState(true);
+  const [privacyMode, setPrivacyMode] = useState(false);
   const [copiedPng, setCopiedPng] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    void getBenchmarkHistory()
+      .then((items) => setLatestBench(items[0] ?? null))
+      .catch(() => {});
+    void getAppSettings()
+      .then((cfg) => setPrivacyMode(cfg.privacyMode))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (canvasRef.current) {
-      drawFlexCard(canvasRef.current, audit, previewSkin);
+      drawFlexCard(
+        canvasRef.current,
+        audit,
+        previewSkin,
+        includeBenchmark ? latestBench : null
+      );
     }
-  }, [audit, previewSkin]);
+  }, [audit, previewSkin, includeBenchmark, latestBench]);
 
   const handleCopyPng = async () => {
     setErrorMsg(null);
@@ -351,7 +379,9 @@ export function DiscordCardModal({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const link = document.createElement("a");
-    link.download = `tunigpulse-specs-${audit.profile.os.hostname.toLowerCase()}.png`;
+    link.download = privacyMode
+      ? "tunigpulse-specs.png"
+      : `tunigpulse-specs-${audit.profile.os.hostname.toLowerCase()}.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
   };
@@ -360,7 +390,7 @@ export function DiscordCardModal({
     const p = audit.profile;
     const gpu = p.gpus[0];
     const mon = p.monitors.find((m) => m.isPrimary) ?? p.monitors[0];
-    const text = [
+    const lines = [
       `**TunigPulse Spec Card** (Score: **${audit.healthScore}/100**)`,
       `• **CPU:** ${p.cpu.name} (${p.cpu.physicalCores}C/${p.cpu.logicalCores}T)`,
       `• **Motherboard:** ${p.motherboard.manufacturer} ${p.motherboard.product} (BIOS ${p.motherboard.biosVersion})`,
@@ -368,8 +398,13 @@ export function DiscordCardModal({
       `• **RAM:** ${p.ram.totalGb.toFixed(0)} GB ${p.ram.memoryType} @ ${p.ram.configuredSpeedMhz} MT/s (${p.ram.channelMode})`,
       `• **Monitor:** ${mon ? `${mon.width}x${mon.height} @ ${mon.currentHz}Hz` : "N/D"}`,
       `• **OS:** ${p.os.osVersion} · Plan: ${p.powerAndGaming.activePlanName}`,
-    ].join("\n");
-    await navigator.clipboard.writeText(text);
+    ];
+    if (includeBenchmark && latestBench) {
+      lines.push(
+        `• **Benchmark Express:** ${latestBench.overallScore.toLocaleString()} pts (${latestBench.tierLabel}) · CPU ${latestBench.cpuMultiScore} · GPU ${latestBench.gpuScore} · SSD ${latestBench.ssdSeqReadMbps.toFixed(0)} MB/s`
+      );
+    }
+    await navigator.clipboard.writeText(lines.join("\n"));
     setCopiedText(true);
     setTimeout(() => setCopiedText(false), 2500);
   };
@@ -422,28 +457,55 @@ export function DiscordCardModal({
           </p>
         )}
 
-        <div className="flex flex-wrap items-center justify-end gap-2.5">
-          <button
-            onClick={handleCopyMarkdown}
-            className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 text-xs font-medium border border-white/10 flex items-center gap-2 cursor-pointer"
-          >
-            {copiedText ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-            {copiedText ? "Texto copiado" : "Copiar Texto Discord"}
-          </button>
-          <button
-            onClick={handleDownloadPng}
-            className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 text-xs font-medium border border-white/10 flex items-center gap-2 cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            Descargar PNG
-          </button>
-          <button
-            onClick={handleCopyPng}
-            className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold flex items-center gap-2 cursor-pointer"
-          >
-            {copiedPng ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-            {copiedPng ? "¡Imagen copiada!" : "Copiar PNG (Ctrl+V en Discord)"}
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-300">
+            {latestBench && (
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeBenchmark}
+                  onChange={(e) => setIncludeBenchmark(e.target.checked)}
+                  className="accent-cyan-400"
+                />
+                <Gauge className="w-3.5 h-3.5 text-cyan-400" />
+                Incluir Benchmark Express
+              </label>
+            )}
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={privacyMode}
+                onChange={(e) => setPrivacyMode(e.target.checked)}
+                className="accent-cyan-400"
+              />
+              <EyeOff className="w-3.5 h-3.5 text-zinc-400" />
+              Modo Privacidad (archivo genérico)
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
+            <button
+              onClick={handleCopyMarkdown}
+              className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 text-xs font-medium border border-white/10 flex items-center gap-2 cursor-pointer"
+            >
+              {copiedText ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+              {copiedText ? "Texto copiado" : "Copiar Texto Discord"}
+            </button>
+            <button
+              onClick={handleDownloadPng}
+              className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-200 text-xs font-medium border border-white/10 flex items-center gap-2 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              Descargar PNG
+            </button>
+            <button
+              onClick={handleCopyPng}
+              className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold flex items-center gap-2 cursor-pointer"
+            >
+              {copiedPng ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+              {copiedPng ? "¡Imagen copiada!" : "Copiar PNG (Ctrl+V en Discord)"}
+            </button>
+          </div>
         </div>
       </div>
     </div>
