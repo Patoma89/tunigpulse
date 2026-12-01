@@ -192,8 +192,8 @@ export function ThermalsView() {
       })
       .filter((x): x is NonNullable<typeof x> => x !== null) ?? [];
 
-  const chartPalette = ["#22d3ee", "#34d399", "#a78bfa", "#fbbf24"];
-  const chartSeries = (snap?.sensors ?? []).slice(0, 4).map((s, idx) => ({
+  const chartPalette = ["#22d3ee", "#34d399", "#a78bfa", "#fbbf24", "#f472b6", "#60a5fa"];
+  const chartSeries = (snap?.sensors ?? []).slice(0, 6).map((s, idx) => ({
     label: s.name,
     color: chartPalette[idx % chartPalette.length],
     values: history[s.id] ?? [],
@@ -343,6 +343,16 @@ export function ThermalsView() {
         </section>
       )}
 
+      {/* Zero-Driver CPU Bridge Info (shown right above sensors when direct CPU package isn't exposed yet) */}
+      {snap && !snap.hasDirectCpuSensor && (
+        <div className="rounded-2xl border border-sky-500/20 bg-sky-500/[0.05] p-4 flex items-start gap-3 text-xs text-sky-100/90">
+          <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+          <div>
+            <strong className="text-white">¿Falta la temperatura directa del CPU (Ryzen Tctl / Intel DTS)?</strong> Windows bloquea la lectura térmica del procesador sin drivers Ring0 (que suelen entrar en conflicto con <strong>Riot Vanguard / EAC / BattlEye</strong>). TunigPulse no instala drivers invasivos y lee automáticamente la temp del CPU en vivo desde Shared Memory o WMI si tenés abierto <strong>MSI Afterburner</strong>, <strong>HWiNFO64</strong> (Shared Memory activado), <strong>Core Temp</strong> o <strong>LibreHardwareMonitor</strong>.
+          </div>
+        </div>
+      )}
+
       {/* Sensors Grid */}
       {loading && !snap ? (
         <div className="glass-panel rounded-2xl p-10 flex items-center justify-center gap-2 text-sm text-zinc-400">
@@ -377,6 +387,11 @@ export function ThermalsView() {
                     <h4 className="text-sm font-bold text-white truncate mt-0.5">
                       {sensor.name}
                     </h4>
+                    {sensor.detail && (
+                      <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                        {sensor.detail}
+                      </p>
+                    )}
                   </div>
                   <span
                     className={`text-2xl font-bold tabular-nums shrink-0 ${
@@ -562,15 +577,6 @@ export function ThermalsView() {
           </div>
         </div>
       </section>
-
-      {snap && !snap.hasDirectCpuSensor && (
-        <div className="rounded-2xl border border-sky-500/20 bg-sky-500/[0.05] p-4 flex items-start gap-3 text-xs text-sky-100/90">
-          <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
-          <div>
-            <strong className="text-white">Sobre el sensor directo de CPU Package:</strong> Windows no expone la temperatura por núcleo sin instalar un driver de kernel (como WinRing0), los cuales suelen ser bloqueados por <strong>Riot Vanguard / Anti-Cheats</strong>. Por seguridad TunigPulse no instala drivers Ring0; si ya tenés abierto <strong>LibreHardwareMonitor</strong>, TunigPulse lee sus sensores CPU/GPU automáticamente vía WMI.
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -905,17 +905,18 @@ pub async fn get_thermal_snapshot(
         return Ok(snap);
     }
 
-    // Merge fresh GPU/system sensors with cached WMI/SMART sensors so SSD/ACPI temps stay visible on fast ticks
+    // Merge fresh GPU/native-SMART/SharedMem/system sensors with cached slow WMI/ACPI/LHM sensors
     let mut merged = snap.clone();
     if let Ok(guard) = state.last_wmi_thermal_poll.lock() {
         if let Some(cached) = &guard.1 {
             let mut existing_ids: std::collections::HashSet<String> =
                 merged.sensors.iter().map(|s| s.id.clone()).collect();
             for s in &cached.sensors {
-                if s.source != "NVIDIA NVML"
-                    && s.source != "AMD ADL"
-                    && existing_ids.insert(s.id.clone())
-                {
+                let is_wmi_cached = matches!(
+                    s.source.as_str(),
+                    "LibreHardwareMonitor" | "SMART WMI" | "ACPI WMI"
+                );
+                if is_wmi_cached && existing_ids.insert(s.id.clone()) {
                     merged.sensors.push(s.clone());
                 }
             }

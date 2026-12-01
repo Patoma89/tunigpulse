@@ -509,9 +509,10 @@ mod smoke_tests {
         .expect("express benchmark should succeed");
 
         println!(
-            "BENCHMARK RESULT -> Overall: {} ({}) | CPU S: {} / M: {} ({}T) | GPU: {} [{}] Score {} ({:.1} GFLOPS, {:.1} GB/s, Peak {:?}C) | SSD R/W/4K: {:.0}/{:.0}/{:.1} MB/s (Score {}) | Net: {:?} ms (Jitter {:?} ms, Score {}) | Duration: {:.1}s",
+            "BENCHMARK v3 -> Overall: {} ({}) | CPU: {} (S:{} M:{}, {}T) | GPU: {} [{}] {} ({:.1} GFLOPS, {:.1} GB/s, Peak {:?}C) | RAM: {} ({:.1} GB/s, {:.1} ns) | SSD: {} (R/W/4K: {:.0}/{:.0}/{:.1} MB/s) | Duration: {:.1}s",
             res.overall_score,
             res.tier_label,
+            res.cpu_score,
             res.cpu_single_score,
             res.cpu_multi_score,
             res.cpu_threads_used,
@@ -521,20 +522,108 @@ mod smoke_tests {
             res.gpu_gflops_est,
             res.gpu_vram_bw_gbps,
             res.gpu_peak_temp_c,
+            res.ram_score,
+            res.ram_bw_gbps,
+            res.ram_latency_ns,
+            res.ssd_score,
             res.ssd_seq_read_mbps,
             res.ssd_seq_write_mbps,
             res.ssd_rand4k_mbps,
-            res.ssd_score,
-            res.net_ping_ms,
-            res.net_jitter_ms,
-            res.net_score,
             res.duration_secs
         );
-        assert!(res.cpu_single_score > 0 && res.cpu_multi_score > 0);
+        assert!(res.cpu_score > 0 && res.cpu_single_score > 0 && res.cpu_multi_score > 0);
         assert!(res.gpu_available && res.gpu_score > 0);
+        assert!(res.ram_score > 0 && res.ram_bw_gbps > 0.0 && res.ram_latency_ns > 0.0);
         assert!(res.ssd_seq_read_mbps > 0.0 && res.ssd_seq_write_mbps > 0.0);
 
         // Clean up smoke entry from bench_history.json
         let _ = crate::benchmark::delete_benchmark_run(&res.id);
+    }
+
+    #[test]
+    #[ignore]
+    fn live_v133_consistency_smoke() {
+        let mut runs = Vec::new();
+        for i in 1..=3 {
+            if i > 1 {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+            let res = crate::benchmark::run_express_benchmark(
+                Some(format!("Consistency #{}", i)),
+                |_, _, _| {},
+            )
+            .expect("consistency benchmark run should succeed");
+            println!(
+                "RUN #{} -> Overall: {} ({}) | CPU: {} (S:{} M:{}) | GPU: {} ({:.1} GFLOPS, {:.1} GB/s) | RAM: {} ({:.1} GB/s, {:.1} ns) | SSD: {} (R:{:.0} W:{:.0} 4K:{:.1} MB/s) | {:.1}s",
+                i,
+                res.overall_score,
+                res.tier_label,
+                res.cpu_score,
+                res.cpu_single_score,
+                res.cpu_multi_score,
+                res.gpu_score,
+                res.gpu_gflops_est,
+                res.gpu_vram_bw_gbps,
+                res.ram_score,
+                res.ram_bw_gbps,
+                res.ram_latency_ns,
+                res.ssd_score,
+                res.ssd_seq_read_mbps,
+                res.ssd_seq_write_mbps,
+                res.ssd_rand4k_mbps,
+                res.duration_secs
+            );
+            runs.push(res);
+        }
+
+        for r in &runs {
+            let _ = crate::benchmark::delete_benchmark_run(&r.id);
+        }
+
+        let calc_spread = |vals: Vec<u32>| -> (f64, u32, u32) {
+            let min_v = *vals.iter().min().unwrap();
+            let max_v = *vals.iter().max().unwrap();
+            let pct = ((max_v - min_v) as f64 / (min_v.max(1) as f64)) * 100.0;
+            (pct, min_v, max_v)
+        };
+
+        let (cpu_sp, cpu_min, cpu_max) = calc_spread(runs.iter().map(|r| r.cpu_score).collect());
+        let (gpu_sp, gpu_min, gpu_max) = calc_spread(runs.iter().map(|r| r.gpu_score).collect());
+        let (ram_sp, ram_min, ram_max) = calc_spread(runs.iter().map(|r| r.ram_score).collect());
+        let (ssd_sp, ssd_min, ssd_max) = calc_spread(runs.iter().map(|r| r.ssd_score).collect());
+        let (ov_sp, ov_min, ov_max) = calc_spread(runs.iter().map(|r| r.overall_score).collect());
+
+        println!(
+            "SPREADS -> CPU: {:.2}% ({}-{}) | GPU: {:.2}% ({}-{}) | RAM: {:.2}% ({}-{}) | SSD: {:.2}% ({}-{}) | OVERALL: {:.2}% ({}-{})",
+            cpu_sp, cpu_min, cpu_max,
+            gpu_sp, gpu_min, gpu_max,
+            ram_sp, ram_min, ram_max,
+            ssd_sp, ssd_min, ssd_max,
+            ov_sp, ov_min, ov_max
+        );
+        assert!(ov_sp < 12.0, "Overall spread too high: {:.2}%", ov_sp);
+    }
+
+    #[test]
+    #[ignore]
+    fn live_v133_thermals_smoke() {
+        let snap = crate::thermals::read_thermal_snapshot(true);
+        println!(
+            "THERMALS -> sampled_at={} has_direct_cpu={} lhm_detected={} count={}",
+            snap.sampled_at,
+            snap.has_direct_cpu_sensor,
+            snap.lhm_detected,
+            snap.sensors.len()
+        );
+        for s in &snap.sensors {
+            println!(
+                "  [{}] {} | {} | {} -> {:.1}°C | {:?}",
+                s.id, s.category, s.source, s.name, s.temp_c, s.detail
+            );
+        }
+        assert!(
+            !snap.sensors.is_empty(),
+            "Expected at least 1 thermal sensor on Windows host"
+        );
     }
 }

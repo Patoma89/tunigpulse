@@ -1,9 +1,9 @@
 {
-    "version":  "1.3.2",
-    "publishedAt":  "2026-12-01",
-    "releaseUrl":  "https://github.com/Patoma89/tunigpulse/releases/tag/v1.3.2",
-    "installerUrl":  "https://github.com/Patoma89/tunigpulse/releases/download/v1.3.2/TunigPulse_1.3.2_x64-setup.exe",
-    "portableUrl":  "https://github.com/Patoma89/tunigpulse/releases/download/v1.3.2/tunigpulse-portable-v1.3.2.exe",
-    "expectedSha256":  "a74780512c10c04046d866e63a1a926ed59dfab763f561ca43d3d5f071acdde0",
-    "releaseNotes":  "Saturacion real GPU DX12 FP32 (RTX 3090 vs T400), ponderacion exacta 100% (GPU 45% + CPU 40% + SSD 10% + Red 5%), Tiers sin huecos y actualizador sin limite de API GitHub."
+  "version": "1.3.3",
+  "publishedAt": "2026-12-01",
+  "releaseUrl": "https://github.com/Patoma89/tunigpulse/releases/tag/v1.3.3",
+  "installerUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v1.3.3/TunigPulse_1.3.3_x64-setup.exe",
+  "portableUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v1.3.3/tunigpulse-portable-v1.3.3.exe",
+  "expectedSha256": "e6dd8dfde8d94ed2f76af1ba44e1f9fb183ca8bdef9820fda8a3ed83164dfa9d",
+  "releaseNotes": "Benchmark de Hardware v3 congelado (GPU DX12 45% + CPU 30% + RAM 15% + SSD 10%) con Win32 HighQoS y ranking de mercado, lectura nativa multi-NVMe sin colisiones y puente cero-drivers de temp CPU (MSI Afterburner, HWiNFO64, Core Temp, LibreHardwareMonitor)."
 }

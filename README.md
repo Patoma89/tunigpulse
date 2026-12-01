@@ -1,11 +1,18 @@
-# TunigPulse v1.3.2
+# TunigPulse v1.3.3
 
 Hecho por **Patoma89** — Centro de diagnóstico, monitoreo térmico y optimización **Hardware-Aware** para Windows, construido con **Tauri v2 (Rust)** + **React + TypeScript + Tailwind CSS v4**.
 
 * **Web oficial (GitHub Pages):** https://patoma89.github.io/tunigpulse/
-* **Descargar v1.3.2:** [Releases (`TunigPulse_1.3.2_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
+* **Descargar v1.3.3:** [Releases (`TunigPulse_1.3.3_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
 
 ---
+
+## Novedades v1.3.3 (Benchmark Hardware v3 + Multi-NVMe + Puente CPU)
+
+* **Benchmark Engine v3 congelado (CPU + GPU DX12 + RAM + SSD):** Fórmula 100% enfocada en hardware sin ruido de red ni caché de disco (`GPU DX12 45% + CPU 30% + RAM 15% + SSD 10%`), warmup + mediana de 3 pasadas, **Win32 HighQoS** (desactiva EcoQoS + afinidad P-Core `#0`) y **Ranking de Mercado** calibrado.
+* **Prueba real de Memoria RAM y SSD sin caché:** Mide ancho de banda de streaming en `192 MiB` (supera L3 X3D) + latencia por pointer-chase aleatorio en `128 MiB`, además de SSD directo con `FILE_FLAG_NO_BUFFERING`.
+* **Temperaturas Multi-NVMe nativas (`IOCTL`):** Lectura directa de `\\.\PhysicalDrive0..15` (`StorageDeviceTemperatureProperty` + NVMe Health Log `49`), indexada por `device_id` con desambiguación automática para detectar todos tus discos incluso si son modelos idénticos.
+* **Puente CPU cero-drivers + ACPI sin Admin:** Lee temperaturas CPU/GPU desde Shared Memory nativo de **MSI Afterburner**, **HWiNFO64** y **Core Temp** (sumado a LibreHardwareMonitor) sin instalar drivers Ring0 incompatibles con anti-cheats, más fallback ACPI no-Admin (`Win32_PerfFormattedData_Counters_ThermalZoneInformation`).
 
 ## Novedades v1.3.2 (Saturación DX12 + Updater sin Rate Limit)
 

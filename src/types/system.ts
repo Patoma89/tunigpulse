@@ -663,6 +663,7 @@ export interface BenchmarkResult {
   scoringVersion?: number;
   cpuSingleScore: number;
   cpuMultiScore: number;
+  cpuScore?: number;
   cpuThreadsUsed: number;
   gpuAvailable: boolean;
   gpuScore: number;
@@ -672,6 +673,9 @@ export interface BenchmarkResult {
   gpuVramBwGbps: number;
   gpuPeakTempC: number | null;
   gpuError: string | null;
+  ramBwGbps?: number;
+  ramLatencyNs?: number;
+  ramScore?: number;
   ssdSeqReadMbps: number;
   ssdSeqWriteMbps: number;
   ssdRand4kMbps: number;

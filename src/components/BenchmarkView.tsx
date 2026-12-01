@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   Activity,
+  BarChart3,
   ChevronDown,
   ChevronUp,
   Cpu,
@@ -11,12 +12,12 @@ import {
   History,
   Info,
   Loader2,
+  MemoryStick,
   Play,
   Sparkles,
   Trash2,
   TrendingDown,
   TrendingUp,
-  Wifi,
 } from "lucide-react";
 import {
   clearBenchmarkHistory,
@@ -294,10 +295,10 @@ export function BenchmarkView() {
             </div>
             <div>
               <h3 className="text-base font-bold text-white">
-                Benchmark Express Nativo (CPU + GPU DirectX 12 + SSD + Red)
+                Benchmark de Hardware Real (CPU + GPU DX12 + RAM + SSD/NVMe)
               </h3>
               <p className="text-xs text-zinc-400 mt-0.5">
-                Prueba real en ~9 segundos sin techo de VSync/Hz. Ideal para comparar Antes vs. Después al activar XMP, ReBAR o cambiar pasta térmica.
+                100% Hardware (sin internet/caché) · Warmup de relojes + Mediana de 3 pasadas para resultados consistentes y comparables contra el mercado.
               </p>
             </div>
           </div>
@@ -321,7 +322,7 @@ export function BenchmarkView() {
               ) : (
                 <Play className="w-4 h-4" />
               )}
-              {running ? "Ejecutando..." : "Iniciar Benchmark (~9s)"}
+              {running ? "Midiendo..." : "Iniciar Benchmark (~12s)"}
             </button>
           </div>
         </div>
@@ -393,22 +394,29 @@ export function BenchmarkView() {
                     Seleccioná cualquier corrida del historial abajo para comparar
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
                   <DeltaPill
                     label="Score Global"
                     current={latest.overallScore}
                     baseline={baseline.overallScore}
                   />
                   <DeltaPill
-                    label="CPU Multi"
-                    current={latest.cpuMultiScore}
-                    baseline={baseline.cpuMultiScore}
+                    label="CPU"
+                    current={latest.cpuScore ?? latest.cpuMultiScore}
+                    baseline={baseline.cpuScore ?? baseline.cpuMultiScore}
                   />
                   <DeltaPill
                     label="GPU DX12"
                     current={latest.gpuScore}
                     baseline={baseline.gpuScore}
                   />
+                  {(latest.ramScore ?? 0) > 0 && (baseline.ramScore ?? 0) > 0 && (
+                    <DeltaPill
+                      label="RAM"
+                      current={latest.ramScore ?? 0}
+                      baseline={baseline.ramScore ?? 0}
+                    />
+                  )}
                   <DeltaPill
                     label="SSD"
                     current={latest.ssdScore}
@@ -439,7 +447,7 @@ export function BenchmarkView() {
                   Procesador
                 </span>
                 <span className="text-[11px] text-zinc-400 font-mono">
-                  {latest.cpuThreadsUsed} hilos
+                  {(latest.cpuScore ?? latest.cpuMultiScore).toLocaleString()} pts · {latest.cpuThreadsUsed} hilos
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
@@ -526,33 +534,157 @@ export function BenchmarkView() {
               </div>
             </div>
 
-            {/* Network */}
+            {/* RAM */}
             <div className="glass-panel rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
-                  <Wifi className="w-4 h-4" />
-                  Red Express
+                <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                  <MemoryStick className="w-4 h-4" />
+                  Memoria RAM
                 </span>
                 <span className="text-xs font-mono text-white font-bold">
-                  {latest.netScore}/1000
+                  {(latest.ramScore ?? 0).toLocaleString()} pts
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-xl bg-white/[0.03] p-2.5 border border-white/6">
-                  <span className="text-zinc-500 block">Ping 1.1.1.1</span>
+                  <span className="text-zinc-500 block">Ancho Banda</span>
                   <strong className="text-base text-white tabular-nums">
-                    {latest.netPingMs !== null ? `${latest.netPingMs} ms` : "N/D"}
+                    {latest.ramBwGbps ? `${latest.ramBwGbps.toFixed(1)} GB/s` : "N/D"}
                   </strong>
                 </div>
                 <div className="rounded-xl bg-white/[0.03] p-2.5 border border-white/6">
-                  <span className="text-zinc-500 block">Jitter</span>
-                  <strong className="text-base text-sky-300 tabular-nums">
-                    {latest.netJitterMs !== null ? `${latest.netJitterMs} ms` : "N/D"}
+                  <span className="text-zinc-500 block">Latencia Real</span>
+                  <strong className="text-base text-amber-300 tabular-nums">
+                    {latest.ramLatencyNs ? `${latest.ramLatencyNs.toFixed(1)} ns` : "N/D"}
                   </strong>
                 </div>
               </div>
             </div>
           </div>
+
+          {/* Market Reference Ranking */}
+          <section className="glass-panel rounded-2xl p-5 space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-emerald-400" />
+                Ranking vs. Referencias del Mercado (Escala Fija v3)
+              </h3>
+              <p className="text-[11px] text-zinc-400 mt-0.5">
+                Posición aproximada de tu CPU y GPU comparada contra hardware de referencia calibrado en TunigPulse.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+              {(() => {
+                const gpuRefs = [
+                  { name: "Intel UHD / Integrada", score: 450, isYou: false },
+                  { name: "NVIDIA T400 (Oficina)", score: 950, isYou: false },
+                  { name: "GTX 1650 / RTX 3050", score: 3200, isYou: false },
+                  { name: "RTX 3060 / RTX 4060", score: 7000, isYou: false },
+                  { name: "RTX 4070 / RX 7800 XT", score: 12500, isYou: false },
+                  { name: "RTX 3090 / RTX 4080", score: 17500, isYou: false },
+                  { name: "RTX 4090", score: 30000, isYou: false },
+                  {
+                    name: `TU GPU (${latest.gpuName})`,
+                    score: latest.gpuScore,
+                    isYou: true,
+                  },
+                ].sort((a, b) => b.score - a.score);
+                const maxGpu = Math.max(30000, ...gpuRefs.map((r) => r.score));
+
+                return (
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300 block">
+                      Ranking GPU DirectX 12
+                    </span>
+                    {gpuRefs.map((row) => {
+                      const pct = Math.min(100, Math.max(3, Math.round((row.score / maxGpu) * 100)));
+                      return (
+                        <div key={row.name} className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`truncate ${
+                                row.isYou ? "font-bold text-white" : "text-zinc-400"
+                              }`}
+                            >
+                              {row.name}
+                            </span>
+                            <span
+                              className={`font-mono shrink-0 ${
+                                row.isYou ? "text-emerald-300 font-bold" : "text-zinc-400"
+                              }`}
+                            >
+                              {row.score.toLocaleString()}
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-zinc-800/90 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                row.isYou ? "bg-emerald-400" : "bg-zinc-600/80"
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
+              {(() => {
+                const myCpu = latest.cpuScore ?? latest.cpuMultiScore;
+                const cpuRefs = [
+                  { name: "Core i3 / Ryzen 3 Oficina", score: 3400, isYou: false },
+                  { name: "Ryzen 5 5600 / i5-12400F", score: 5700, isYou: false },
+                  { name: "Ryzen 7 9800X3D (8C/16T)", score: 8500, isYou: false },
+                  { name: "Core i7-14700 (20C/28T)", score: 10000, isYou: false },
+                  { name: "Ryzen 9 9950X / i9-14900K", score: 13500, isYou: false },
+                  { name: `TU CPU (${latest.cpuThreadsUsed} hilos)`, score: myCpu, isYou: true },
+                ].sort((a, b) => b.score - a.score);
+                const maxCpu = Math.max(13500, ...cpuRefs.map((r) => r.score));
+
+                return (
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-300 block">
+                      Ranking CPU (Single + Multi)
+                    </span>
+                    {cpuRefs.map((row) => {
+                      const pct = Math.min(100, Math.max(4, Math.round((row.score / maxCpu) * 100)));
+                      return (
+                        <div key={row.name} className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`truncate ${
+                                row.isYou ? "font-bold text-white" : "text-zinc-400"
+                              }`}
+                            >
+                              {row.name}
+                            </span>
+                            <span
+                              className={`font-mono shrink-0 ${
+                                row.isYou ? "text-cyan-300 font-bold" : "text-zinc-400"
+                              }`}
+                            >
+                              {row.score.toLocaleString()}
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-zinc-800/90 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                row.isYou ? "bg-cyan-400" : "bg-zinc-600/80"
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+          </section>
 
           {/* Visual Comparison Bars + History */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -563,22 +695,22 @@ export function BenchmarkView() {
               </h3>
               <div className="space-y-3">
                 <CompareBar
-                  label="CPU Single-Core"
-                  current={latest.cpuSingleScore}
-                  baseline={baseline?.cpuSingleScore}
+                  label="CPU Combinado (S+M)"
+                  current={latest.cpuScore ?? latest.cpuMultiScore}
+                  baseline={baseline ? baseline.cpuScore ?? baseline.cpuMultiScore : undefined}
                   color="#22d3ee"
-                />
-                <CompareBar
-                  label="CPU Multi-Core"
-                  current={latest.cpuMultiScore}
-                  baseline={baseline?.cpuMultiScore}
-                  color="#38bdf8"
                 />
                 <CompareBar
                   label="GPU DirectX 12"
                   current={latest.gpuScore}
                   baseline={baseline?.gpuScore}
                   color="#34d399"
+                />
+                <CompareBar
+                  label="Memoria RAM"
+                  current={latest.ramScore ?? 0}
+                  baseline={baseline?.ramScore}
+                  color="#fbbf24"
                 />
                 <CompareBar
                   label="Almacenamiento SSD"
@@ -642,7 +774,8 @@ export function BenchmarkView() {
                           )}
                         </div>
                         <p className="text-[11px] text-zinc-400 font-mono truncate">
-                          {run.timestamp} · CPU {run.cpuMultiScore} · GPU {run.gpuScore} · SSD {run.ssdScore}
+                          {run.timestamp} · CPU {run.cpuScore ?? run.cpuMultiScore} · GPU {run.gpuScore}
+                          {run.ramScore ? ` · RAM ${run.ramScore}` : ""} · SSD {run.ssdScore}
                         </p>
                       </div>
 
@@ -686,10 +819,10 @@ export function BenchmarkView() {
             <Info className="w-4 h-4 text-cyan-400 shrink-0" />
             <div>
               <h3 className="text-sm font-bold text-white">
-                ¿Cómo se miden los puntajes y categorías (Tiers)?
+                ¿Cómo se miden los puntajes y categorías (Escala Fija Hardware v3)?
               </h3>
               <p className="text-[11px] text-zinc-400">
-                Ponderación transparente y regla anti-cuello de botella por GPU (una CPU potente con placa de oficina no se clasifica como Gaming).
+                Warmup previo + mediana de 3 pasadas (sin internet ni caché RAM en SSD) con regla anti-cuello de botella por GPU.
               </p>
             </div>
           </div>
@@ -708,31 +841,31 @@ export function BenchmarkView() {
                   GPU DirectX 12 · 45%
                 </span>
                 <p className="text-[11px] text-zinc-400">
-                  Shader FP32 puro (GFLOPS) + ancho de banda real de VRAM (GB/s), sin tope de Hz/VSync.
+                  900ms de warmup + compute shader FP32 de 262K hilos (GFLOPS) + ancho de banda VRAM real (64 MB).
                 </p>
               </div>
               <div className="rounded-xl bg-white/[0.02] border border-white/8 p-3 space-y-1">
                 <span className="font-bold text-cyan-300 block">
-                  CPU · 40% (20% S + 20% M)
+                  CPU (Single + Multi) · 30%
                 </span>
                 <p className="text-[11px] text-zinc-400">
-                  Cálculo FP64 y enteros de 64 bits en 1 hilo (Single) y todos los hilos (Multi).
+                  Warmup turbo + mediana de 3 pasadas en 1 hilo y todos los hilos disponibles.
+                </p>
+              </div>
+              <div className="rounded-xl bg-white/[0.02] border border-white/8 p-3 space-y-1">
+                <span className="font-bold text-amber-300 block">
+                  Memoria RAM · 15%
+                </span>
+                <p className="text-[11px] text-zinc-400">
+                  Streaming multihilo de 192 MB (GB/s) + latencia pointer-chase sobre 128 MB (ns).
                 </p>
               </div>
               <div className="rounded-xl bg-white/[0.02] border border-white/8 p-3 space-y-1">
                 <span className="font-bold text-violet-300 block">
-                  SSD / Disco · 10%
+                  SSD / NVMe Directo · 10%
                 </span>
                 <p className="text-[11px] text-zinc-400">
-                  Escritura con flush físico real a disco (55%) junto a lectura secuencial y aleatoria 4K.
-                </p>
-              </div>
-              <div className="rounded-xl bg-white/[0.02] border border-white/8 p-3 space-y-1">
-                <span className="font-bold text-sky-300 block">
-                  Red Express · 5%
-                </span>
-                <p className="text-[11px] text-zinc-400">
-                  Promedio de 4 pings a 1.1.1.1 penalizando latencia y jitter (máximo 1,000 pts).
+                  I/O físico sin caché de Windows (NO_BUFFERING): lectura, escritura y random 4K.
                 </p>
               </div>
             </div>
@@ -740,41 +873,41 @@ export function BenchmarkView() {
             <div className="space-y-3">
               {[
                 {
-                  groupTitle: "Equipos con GPU Gaming (GPU DX12 ≥ 1,800 pts)",
+                  groupTitle: "Equipos con GPU Gaming (GPU DX12 ≥ 2,000 pts)",
                   rows: [
                     {
                       name: "Entusiasta / 4K Extreme",
-                      globalReq: "8,500+",
-                      desc: "Tope de gama (RTX 3090 / 4070 Ti / 4080 / 7900+) para 1440p Ultra / 4K.",
+                      globalReq: "11,000+",
+                      desc: "Tope de gama (RTX 3090 / 4070 Ti / 4080 / 4090 / 7900+) para 1440p Ultra / 4K.",
                     },
                     {
                       name: "Gaming High-End (1440p)",
-                      globalReq: "6,000 – 8,499",
+                      globalReq: "8,000 – 10,999",
                       desc: "1080p/1440p fluidos en calidad Alta/Ultra en títulos AAA modernos.",
                     },
                     {
                       name: "Gaming Competitivo (1080p)",
-                      globalReq: "3,500 – 5,999",
+                      globalReq: "5,000 – 7,999",
                       desc: "1080p sólidos a +120 FPS en competitivos y buen margen en AAA.",
                     },
                     {
                       name: "Esports / Gaming 1080p Entrada",
-                      globalReq: "< 3,500",
+                      globalReq: "< 5,000",
                       desc: "Ideal para CS2, Valorant, LoL y AAA en calidad media/baja 1080p.",
                     },
                   ],
                 },
                 {
-                  groupTitle: "Equipos con GPU Básica / Oficina (GPU DX12 < 1,800 pts)",
+                  groupTitle: "Equipos con GPU Básica / Oficina (GPU DX12 < 2,000 pts)",
                   rows: [
                     {
                       name: "Workstation / Productividad (GPU básica)",
-                      globalReq: "2,000+",
+                      globalReq: "3,000+",
                       desc: "CPU y SSD muy rápidos, pero placa básica/oficina (ej. T400 o integrada) que limita en 3D.",
                     },
                     {
                       name: "Oficina / Entrada",
-                      globalReq: "< 2,000",
+                      globalReq: "< 3,000",
                       desc: "Uso diario, navegación, estudio, oficina y juegos muy livianos.",
                     },
                   ],

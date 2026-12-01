@@ -46,7 +46,7 @@ const TAB_TITLES: Record<NavTabId, string> = {
   dashboard: "Diagnóstico y Salud del Sistema",
   hardware: "Mi Hardware (Especificaciones Pro)",
   thermals: "Temperaturas & Alertas en Vivo",
-  benchmark: "Benchmark Express (DX12, CPU, SSD & Red)",
+  benchmark: "Benchmark de Hardware (CPU, GPU DX12, RAM & SSD)",
   cleaner: "Limpieza Segura & Radar de Espacio",
   tweaks: "Optimización Inteligente (Hardware-Aware)",
   gaming: "Modo Juego & Programas de Inicio",

@@ -99,7 +99,7 @@ function drawFlexCard(
   ctx.fill();
   ctx.fillStyle = theme.brandColor;
   ctx.font = "700 13px 'Segoe UI', sans-serif";
-  ctx.fillText("v1.3.2", 290, 81);
+  ctx.fillText("v1.3.3", 290, 81);
 
   ctx.fillStyle = "#94a3b8";
   ctx.font = "500 17px 'Segoe UI', sans-serif";
@@ -290,7 +290,10 @@ function drawFlexCard(
     ctx.fill();
     ctx.fillStyle = "#67e8f9";
     ctx.font = "700 13px 'Segoe UI', sans-serif";
-    const benchLine = `BENCHMARK EXPRESS: ${latestBench.overallScore.toLocaleString()} PTS (${latestBench.tierLabel})  ·  CPU ${latestBench.cpuMultiScore}  ·  GPU ${latestBench.gpuScore} (${latestBench.gpuBackend})  ·  SSD ${latestBench.ssdSeqReadMbps.toFixed(0)} MB/s`;
+    const benchCpu = latestBench.cpuScore ?? latestBench.cpuMultiScore;
+    const benchLine = latestBench.ramScore
+      ? `BENCHMARK HARDWARE: ${latestBench.overallScore.toLocaleString()} PTS (${latestBench.tierLabel})  ·  CPU ${benchCpu}  ·  GPU ${latestBench.gpuScore}  ·  RAM ${latestBench.ramScore}  ·  SSD ${latestBench.ssdScore}`
+      : `BENCHMARK EXPRESS: ${latestBench.overallScore.toLocaleString()} PTS (${latestBench.tierLabel})  ·  CPU ${benchCpu}  ·  GPU ${latestBench.gpuScore} (${latestBench.gpuBackend})  ·  SSD ${latestBench.ssdSeqReadMbps.toFixed(0)} MB/s`;
     ctx.fillText(fitText(ctx, benchLine, W - 156), 80, 682);
   } else if (scoreDelta > 0 || diskDelta >= 0.5) {
     const parts: string[] = [];
@@ -306,7 +309,7 @@ function drawFlexCard(
   ctx.fillText(
     fitText(
       ctx,
-      `Generado con TunigPulse v1.3.2 · por Patoma89 · ${p.scannedAt}`,
+      `Generado con TunigPulse v1.3.3 · por Patoma89 · ${p.scannedAt}`,
       820
     ),
     64,
@@ -400,8 +403,11 @@ export function DiscordCardModal({
       `• **OS:** ${p.os.osVersion} · Plan: ${p.powerAndGaming.activePlanName}`,
     ];
     if (includeBenchmark && latestBench) {
+      const benchCpu = latestBench.cpuScore ?? latestBench.cpuMultiScore;
       lines.push(
-        `• **Benchmark Express:** ${latestBench.overallScore.toLocaleString()} pts (${latestBench.tierLabel}) · CPU ${latestBench.cpuMultiScore} · GPU ${latestBench.gpuScore} · SSD ${latestBench.ssdSeqReadMbps.toFixed(0)} MB/s`
+        latestBench.ramScore
+          ? `• **Benchmark Hardware:** ${latestBench.overallScore.toLocaleString()} pts (${latestBench.tierLabel}) · CPU ${benchCpu} · GPU ${latestBench.gpuScore} · RAM ${latestBench.ramScore} · SSD ${latestBench.ssdScore}`
+          : `• **Benchmark Express:** ${latestBench.overallScore.toLocaleString()} pts (${latestBench.tierLabel}) · CPU ${benchCpu} · GPU ${latestBench.gpuScore} · SSD ${latestBench.ssdSeqReadMbps.toFixed(0)} MB/s`
       );
     }
     await navigator.clipboard.writeText(lines.join("\n"));
