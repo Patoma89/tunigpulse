@@ -1,11 +1,16 @@
-# TunigPulse v1.3.0
+# TunigPulse v1.3.1
 
 Hecho por **Patoma89** — Centro de diagnóstico, monitoreo térmico y optimización **Hardware-Aware** para Windows, construido con **Tauri v2 (Rust)** + **React + TypeScript + Tailwind CSS v4**.
 
 * **Web oficial (GitHub Pages):** https://patoma89.github.io/tunigpulse/
-* **Descargar v1.3.0:** [Releases (`TunigPulse_1.3.0_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
+* **Descargar v1.3.1:** [Releases (`TunigPulse_1.3.1_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
 
 ---
+
+## Novedades v1.3.1 (Calibración Benchmark)
+
+* **Tiers GPU-Aware (Anti-cuello de botella):** Recalibra la ponderación del Benchmark Express (`GPU DX12 55%`, `CPU 30% S / 22% M`, `SSD 15%` priorizando escrituras reales, `Red 10%`) y exige GPU mínima para los Tiers Gaming, clasificando correctamente equipos con CPU muy potente y GPU básica/oficina como **`Productividad / Workstation (Limitado por GPU)`**.
+* **Guía de puntajes integrada:** Cuadro explicativo dentro de **Benchmark Express** con los pesos de cada prueba y la tabla completa de Tiers marcando automáticamente en cuál cayó tu PC.
 
 ## Novedades v1.3.0 (Pro Upgrade)
 

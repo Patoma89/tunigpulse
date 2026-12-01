@@ -614,7 +614,7 @@ fn run_ssd_benchmark() -> Result<(f64, f64, f64, u32), String> {
     let rand_mb = (RAND_OPS as f64 * 4096.0) / (1024.0 * 1024.0);
     let rand4k_mbps = ((rand_mb / rand_secs) * 10.0).round() / 10.0;
 
-    let ssd_score = ((seq_read_mbps * 0.40) + (seq_write_mbps * 0.45) + (rand4k_mbps * 1.2))
+    let ssd_score = ((seq_read_mbps * 0.20) + (seq_write_mbps * 0.55) + (rand4k_mbps * 0.35))
         .round()
         .max(100.0) as u32;
 
@@ -655,25 +655,30 @@ pub fn compute_overall_score(
     ssd_score: u32,
     net_score: u32,
 ) -> (u32, String) {
-    let cpu_component = (cpu_single as f64 * 0.45) + (cpu_multi as f64 * 0.30);
-    let gpu_component = gpu_score as f64 * 0.45;
-    let ssd_component = ssd_score as f64 * 0.25;
-    let net_component = net_score as f64 * 0.25;
+    let cpu_component = (cpu_single as f64 * 0.30) + (cpu_multi as f64 * 0.22);
+    let gpu_component = gpu_score as f64 * 0.55;
+    let ssd_component = ssd_score as f64 * 0.15;
+    let net_component = net_score as f64 * 0.10;
 
     let overall = (cpu_component + gpu_component + ssd_component + net_component)
         .round()
         .max(100.0) as u32;
 
-    let tier = if overall >= 10_000 {
-        "Entusiasta / Extreme"
-    } else if overall >= 6_500 {
-        "Gaming High-End"
-    } else if overall >= 3_800 {
-        "Gaming Competitivo"
-    } else if overall >= 2_000 {
-        "Balanced / Esports"
+    // GPU-aware tiering avoids labeling fast CPUs paired with office/entry GPUs (e.g. T400/iGPU) as Competitive Gaming
+    let tier = if gpu_score < 1_600 {
+        if overall >= 3_000 {
+            "Productividad / Workstation (Limitado por GPU)"
+        } else {
+            "Oficina / Entrada"
+        }
+    } else if overall >= 10_000 && gpu_score >= 8_000 {
+        "Entusiasta / 4K Extreme"
+    } else if overall >= 6_500 && gpu_score >= 4_500 {
+        "Gaming High-End (1440p)"
+    } else if overall >= 4_000 && gpu_score >= 2_400 {
+        "Gaming Competitivo (1080p)"
     } else {
-        "Oficina / Entrada"
+        "Esports / Gaming 1080p Entrada"
     }
     .to_string();
 
@@ -753,13 +758,26 @@ mod tests {
 
     #[test]
     fn benchmark_overall_score_scales_with_tiers() {
-        let (low, tier_low) = compute_overall_score(900, 1800, 700, 400, 300);
-        let (mid, tier_mid) = compute_overall_score(2200, 6500, 3500, 1500, 850);
-        let (high, tier_high) = compute_overall_score(3600, 14000, 12500, 3500, 950);
+        let (office_low, tier_office) = compute_overall_score(900, 1800, 600, 500, 400);
+        assert_eq!(tier_office, "Oficina / Entrada");
 
-        assert!(low < mid && mid < high);
-        assert!(!tier_low.is_empty() && !tier_mid.is_empty() && !tier_high.is_empty());
-        assert_eq!(tier_high, "Entusiasta / Extreme");
+        // Strong workstation CPU (e.g. i7-14700) + entry GPU (e.g. T400) must NOT claim Gaming Competitivo
+        let (workstation, tier_ws) = compute_overall_score(2400, 8000, 1070, 2000, 950);
+        assert_eq!(tier_ws, "Productividad / Workstation (Limitado por GPU)");
+
+        let (_esports, tier_esports) = compute_overall_score(1800, 4500, 1800, 1200, 800);
+        assert_eq!(tier_esports, "Esports / Gaming 1080p Entrada");
+
+        let (mid, tier_mid) = compute_overall_score(2400, 7200, 3200, 1800, 900);
+        assert_eq!(tier_mid, "Gaming Competitivo (1080p)");
+
+        let (_high_end, tier_he) = compute_overall_score(2900, 9500, 6000, 2400, 950);
+        assert_eq!(tier_he, "Gaming High-End (1440p)");
+
+        let (high, tier_high) = compute_overall_score(3600, 14000, 11000, 3500, 950);
+        assert_eq!(tier_high, "Entusiasta / 4K Extreme");
+
+        assert!(office_low < workstation && mid < high);
     }
 
     #[test]

@@ -2,11 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   Activity,
+  ChevronDown,
+  ChevronUp,
   Cpu,
   Flame,
   Gauge,
   HardDrive,
   History,
+  Info,
   Loader2,
   Play,
   Sparkles,
@@ -204,6 +207,7 @@ export function BenchmarkView() {
     message: "Listo para evaluar CPU, GPU DirectX 12, SSD y Red.",
   });
   const [baselineId, setBaselineId] = useState<string | null>(null);
+  const [showScoringGuide, setShowScoringGuide] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -661,6 +665,147 @@ export function BenchmarkView() {
           </div>
         </>
       )}
+
+      {/* Scoring & Tier Reference Guide */}
+      <section className="glass-panel rounded-2xl p-5 space-y-4">
+        <button
+          onClick={() => setShowScoringGuide((v) => !v)}
+          className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-2">
+            <Info className="w-4 h-4 text-cyan-400 shrink-0" />
+            <div>
+              <h3 className="text-sm font-bold text-white">
+                ¿Cómo se miden los puntajes y categorías (Tiers)?
+              </h3>
+              <p className="text-[11px] text-zinc-400">
+                Ponderación transparente y regla anti-cuello de botella por GPU (una CPU potente con placa de oficina no se clasifica como Gaming).
+              </p>
+            </div>
+          </div>
+          {showScoringGuide ? (
+            <ChevronUp className="w-4 h-4 text-zinc-400 shrink-0" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
+          )}
+        </button>
+
+        {showScoringGuide && (
+          <div className="space-y-4 pt-2 border-t border-white/8 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="rounded-xl bg-white/[0.02] border border-white/8 p-3 space-y-1">
+                <span className="font-bold text-cyan-300 block">
+                  CPU · Peso 30% S + 22% M
+                </span>
+                <p className="text-[11px] text-zinc-400">
+                  Cálculo FP64 y enteros de 64 bits en 1 hilo (Single) y todos los hilos disponibles (Multi).
+                </p>
+              </div>
+              <div className="rounded-xl bg-white/[0.02] border border-white/8 p-3 space-y-1">
+                <span className="font-bold text-emerald-300 block">
+                  GPU DirectX 12 · Peso 55%
+                </span>
+                <p className="text-[11px] text-zinc-400">
+                  Compute shaders FP32 (GFLOPS) + ancho de banda real de VRAM (GB/s), sin límite de Hz/VSync.
+                </p>
+              </div>
+              <div className="rounded-xl bg-white/[0.02] border border-white/8 p-3 space-y-1">
+                <span className="font-bold text-violet-300 block">
+                  SSD / Disco · Peso 15%
+                </span>
+                <p className="text-[11px] text-zinc-400">
+                  Prioriza escritura con flush físico real a disco (55%) junto a lectura secuencial y 4K.
+                </p>
+              </div>
+              <div className="rounded-xl bg-white/[0.02] border border-white/8 p-3 space-y-1">
+                <span className="font-bold text-sky-300 block">
+                  Red Express · Peso 10%
+                </span>
+                <p className="text-[11px] text-zinc-400">
+                  Promedio de 4 pings a 1.1.1.1 penalizando latencia y jitter (máximo 1,000 pts).
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-white/10 text-zinc-400 text-[11px]">
+                    <th className="py-2 pr-3 font-semibold">Categoría (Tier)</th>
+                    <th className="py-2 px-3 font-semibold">Score Global</th>
+                    <th className="py-2 px-3 font-semibold">Mínimo GPU DX12</th>
+                    <th className="py-2 pl-3 font-semibold">Qué significa en la práctica</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/6">
+                  {[
+                    {
+                      name: "Entusiasta / 4K Extreme",
+                      globalReq: "10,000+",
+                      gpuReq: "8,000+",
+                      desc: "PC tope de gama (RTX 4070 Ti/4080/4090, RX 7900+) para 1440p Ultra / 4K.",
+                    },
+                    {
+                      name: "Gaming High-End (1440p)",
+                      globalReq: "6,500+",
+                      gpuReq: "4,500+",
+                      desc: "Gaming fluido en 1080p/1440p Alto-Ultra en títulos AAA modernos.",
+                    },
+                    {
+                      name: "Gaming Competitivo (1080p)",
+                      globalReq: "4,000+",
+                      gpuReq: "2,400+",
+                      desc: "1080p sólidos a +120 FPS en competitivos y buen margen en juegos actuales.",
+                    },
+                    {
+                      name: "Esports / Gaming 1080p Entrada",
+                      globalReq: "< 4,000",
+                      gpuReq: "1,600+",
+                      desc: "Ideal para CS2, Valorant, LoL y AAA en calidad media/baja 1080p.",
+                    },
+                    {
+                      name: "Productividad / Workstation (Limitado por GPU)",
+                      globalReq: "3,000+",
+                      gpuReq: "< 1,600",
+                      desc: "CPU y SSD muy rápidos, pero GPU básica/oficina (ej. T400 o integrada) que frena en 3D.",
+                    },
+                    {
+                      name: "Oficina / Entrada",
+                      globalReq: "< 3,000",
+                      gpuReq: "< 1,600",
+                      desc: "Uso diario, navegación, estudio, oficina y juegos muy livianos.",
+                    },
+                  ].map((row) => {
+                    const isCurrent = latest?.tierLabel === row.name;
+                    return (
+                      <tr
+                        key={row.name}
+                        className={isCurrent ? "bg-cyan-500/10" : ""}
+                      >
+                        <td className="py-2 pr-3 font-semibold text-white whitespace-nowrap">
+                          {row.name}
+                          {isCurrent && (
+                            <span className="ml-2 px-1.5 py-0.5 rounded bg-cyan-500 text-slate-950 text-[10px] font-extrabold">
+                              TU PC
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 font-mono text-cyan-300 whitespace-nowrap">
+                          {row.globalReq}
+                        </td>
+                        <td className="py-2 px-3 font-mono text-emerald-300 whitespace-nowrap">
+                          {row.gpuReq}
+                        </td>
+                        <td className="py-2 pl-3 text-zinc-400">{row.desc}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
     </div>
   );
 }
