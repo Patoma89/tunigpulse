@@ -230,12 +230,17 @@ export function BenchmarkView() {
 
   const latest = history[0] ?? null;
   const baseline = useMemo(() => {
-    if (history.length < 2) return null;
+    if (!latest || history.length < 2) return null;
     if (baselineId) {
       const found = history.find((r) => r.id === baselineId);
-      if (found && found.id !== latest?.id) return found;
+      if (found && found.id !== latest.id) return found;
     }
-    return history[1];
+    const latestVer = latest.scoringVersion ?? 1;
+    return (
+      history.find(
+        (r) => r.id !== latest.id && (r.scoringVersion ?? 1) === latestVer
+      ) ?? null
+    );
   }, [history, baselineId, latest]);
 
   const handleRun = async () => {
@@ -630,6 +635,11 @@ export function BenchmarkView() {
                               ÚLTIMA
                             </span>
                           )}
+                          {(run.scoringVersion ?? 1) < (latest?.scoringVersion ?? 2) && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-700/60 text-zinc-300">
+                              Fórmula anterior
+                            </span>
+                          )}
                         </div>
                         <p className="text-[11px] text-zinc-400 font-mono truncate">
                           {run.timestamp} · CPU {run.cpuMultiScore} · GPU {run.gpuScore} · SSD {run.ssdScore}
@@ -694,32 +704,32 @@ export function BenchmarkView() {
           <div className="space-y-4 pt-2 border-t border-white/8 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <div className="rounded-xl bg-white/[0.02] border border-white/8 p-3 space-y-1">
-                <span className="font-bold text-cyan-300 block">
-                  CPU · Peso 30% S + 22% M
+                <span className="font-bold text-emerald-300 block">
+                  GPU DirectX 12 · 45%
                 </span>
                 <p className="text-[11px] text-zinc-400">
-                  Cálculo FP64 y enteros de 64 bits en 1 hilo (Single) y todos los hilos disponibles (Multi).
+                  Shader FP32 puro (GFLOPS) + ancho de banda real de VRAM (GB/s), sin tope de Hz/VSync.
                 </p>
               </div>
               <div className="rounded-xl bg-white/[0.02] border border-white/8 p-3 space-y-1">
-                <span className="font-bold text-emerald-300 block">
-                  GPU DirectX 12 · Peso 55%
+                <span className="font-bold text-cyan-300 block">
+                  CPU · 40% (20% S + 20% M)
                 </span>
                 <p className="text-[11px] text-zinc-400">
-                  Compute shaders FP32 (GFLOPS) + ancho de banda real de VRAM (GB/s), sin límite de Hz/VSync.
+                  Cálculo FP64 y enteros de 64 bits en 1 hilo (Single) y todos los hilos (Multi).
                 </p>
               </div>
               <div className="rounded-xl bg-white/[0.02] border border-white/8 p-3 space-y-1">
                 <span className="font-bold text-violet-300 block">
-                  SSD / Disco · Peso 15%
+                  SSD / Disco · 10%
                 </span>
                 <p className="text-[11px] text-zinc-400">
-                  Prioriza escritura con flush físico real a disco (55%) junto a lectura secuencial y 4K.
+                  Escritura con flush físico real a disco (55%) junto a lectura secuencial y aleatoria 4K.
                 </p>
               </div>
               <div className="rounded-xl bg-white/[0.02] border border-white/8 p-3 space-y-1">
                 <span className="font-bold text-sky-300 block">
-                  Red Express · Peso 10%
+                  Red Express · 5%
                 </span>
                 <p className="text-[11px] text-zinc-400">
                   Promedio de 4 pings a 1.1.1.1 penalizando latencia y jitter (máximo 1,000 pts).
@@ -727,81 +737,85 @@ export function BenchmarkView() {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-white/10 text-zinc-400 text-[11px]">
-                    <th className="py-2 pr-3 font-semibold">Categoría (Tier)</th>
-                    <th className="py-2 px-3 font-semibold">Score Global</th>
-                    <th className="py-2 px-3 font-semibold">Mínimo GPU DX12</th>
-                    <th className="py-2 pl-3 font-semibold">Qué significa en la práctica</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/6">
-                  {[
+            <div className="space-y-3">
+              {[
+                {
+                  groupTitle: "Equipos con GPU Gaming (GPU DX12 ≥ 1,800 pts)",
+                  rows: [
                     {
                       name: "Entusiasta / 4K Extreme",
-                      globalReq: "10,000+",
-                      gpuReq: "8,000+",
-                      desc: "PC tope de gama (RTX 4070 Ti/4080/4090, RX 7900+) para 1440p Ultra / 4K.",
+                      globalReq: "8,500+",
+                      desc: "Tope de gama (RTX 3090 / 4070 Ti / 4080 / 7900+) para 1440p Ultra / 4K.",
                     },
                     {
                       name: "Gaming High-End (1440p)",
-                      globalReq: "6,500+",
-                      gpuReq: "4,500+",
-                      desc: "Gaming fluido en 1080p/1440p Alto-Ultra en títulos AAA modernos.",
+                      globalReq: "6,000 – 8,499",
+                      desc: "1080p/1440p fluidos en calidad Alta/Ultra en títulos AAA modernos.",
                     },
                     {
                       name: "Gaming Competitivo (1080p)",
-                      globalReq: "4,000+",
-                      gpuReq: "2,400+",
-                      desc: "1080p sólidos a +120 FPS en competitivos y buen margen en juegos actuales.",
+                      globalReq: "3,500 – 5,999",
+                      desc: "1080p sólidos a +120 FPS en competitivos y buen margen en AAA.",
                     },
                     {
                       name: "Esports / Gaming 1080p Entrada",
-                      globalReq: "< 4,000",
-                      gpuReq: "1,600+",
+                      globalReq: "< 3,500",
                       desc: "Ideal para CS2, Valorant, LoL y AAA en calidad media/baja 1080p.",
                     },
+                  ],
+                },
+                {
+                  groupTitle: "Equipos con GPU Básica / Oficina (GPU DX12 < 1,800 pts)",
+                  rows: [
                     {
-                      name: "Productividad / Workstation (Limitado por GPU)",
-                      globalReq: "3,000+",
-                      gpuReq: "< 1,600",
-                      desc: "CPU y SSD muy rápidos, pero GPU básica/oficina (ej. T400 o integrada) que frena en 3D.",
+                      name: "Workstation / Productividad (GPU básica)",
+                      globalReq: "2,000+",
+                      desc: "CPU y SSD muy rápidos, pero placa básica/oficina (ej. T400 o integrada) que limita en 3D.",
                     },
                     {
                       name: "Oficina / Entrada",
-                      globalReq: "< 3,000",
-                      gpuReq: "< 1,600",
+                      globalReq: "< 2,000",
                       desc: "Uso diario, navegación, estudio, oficina y juegos muy livianos.",
                     },
-                  ].map((row) => {
-                    const isCurrent = latest?.tierLabel === row.name;
-                    return (
-                      <tr
-                        key={row.name}
-                        className={isCurrent ? "bg-cyan-500/10" : ""}
-                      >
-                        <td className="py-2 pr-3 font-semibold text-white whitespace-nowrap">
-                          {row.name}
-                          {isCurrent && (
-                            <span className="ml-2 px-1.5 py-0.5 rounded bg-cyan-500 text-slate-950 text-[10px] font-extrabold">
-                              TU PC
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2 px-3 font-mono text-cyan-300 whitespace-nowrap">
-                          {row.globalReq}
-                        </td>
-                        <td className="py-2 px-3 font-mono text-emerald-300 whitespace-nowrap">
-                          {row.gpuReq}
-                        </td>
-                        <td className="py-2 pl-3 text-zinc-400">{row.desc}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                  ],
+                },
+              ].map((group) => (
+                <div key={group.groupTitle} className="space-y-1.5">
+                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                    {group.groupTitle}
+                  </h4>
+                  <div className="space-y-1.5">
+                    {group.rows.map((row) => {
+                      const isCurrent = latest?.tierLabel === row.name;
+                      return (
+                        <div
+                          key={row.name}
+                          className={`rounded-xl px-3.5 py-2.5 border flex flex-wrap items-center justify-between gap-2 ${
+                            isCurrent
+                              ? "bg-cyan-500/12 border-cyan-400/40"
+                              : "bg-white/[0.02] border-white/8"
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-white">{row.name}</span>
+                              {isCurrent && (
+                                <span className="px-1.5 py-0.5 rounded bg-cyan-500 text-slate-950 text-[10px] font-extrabold">
+                                  TU PC
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-zinc-400">{row.desc}</p>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 font-mono text-cyan-300 font-semibold shrink-0">
+                            Score: {row.globalReq}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}

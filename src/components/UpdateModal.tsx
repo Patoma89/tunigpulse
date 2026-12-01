@@ -86,9 +86,11 @@ export function UpdateModal({ initialInfo, onClose }: UpdateModalProps) {
             Consultando GitHub Releases (Patoma89/tunigpulse)...
           </div>
         ) : errorMsg ? (
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 flex items-start gap-2">
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 flex items-start gap-2 overflow-hidden">
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-            <span>No se pudo consultar actualizaciones: {errorMsg}</span>
+            <span className="min-w-0 break-words leading-relaxed">
+              No se pudo consultar actualizaciones: {errorMsg}
+            </span>
           </div>
         ) : (
           info && (

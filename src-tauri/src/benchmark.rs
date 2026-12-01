@@ -19,12 +19,18 @@ pub struct BenchmarkProgressEvent {
     pub message: String,
 }
 
+fn default_legacy_scoring_version() -> u32 {
+    1
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BenchmarkResult {
     pub id: String,
     pub timestamp: String,
     pub note: Option<String>,
+    #[serde(default = "default_legacy_scoring_version")]
+    pub scoring_version: u32,
     pub cpu_single_score: u32,
     pub cpu_multi_score: u32,
     pub cpu_threads_used: usize,
@@ -263,12 +269,11 @@ async fn run_gpu_wgpu_benchmark_async() -> GpuBenchResult {
 
     let mut peak_temp_c = poll_gpu_quick().map(|g| g.temp_c);
 
-    // Pass A: FP32 Shader ALU Compute (65,536 threads * 256 iterations)
+    // Pass A: Pure FP32 FMA ALU Compute (65,536 threads * 1024 iters * 64 FLOPs = 4.295 GFLOPs/dispatch)
     const ALU_GROUPS: u32 = 1024;
     const ALU_THREADS: u64 = (ALU_GROUPS as u64) * 64;
-    const ALU_ITERS: u64 = 256;
-    // 4-lane vec4 ops per loop iteration: ~24 scalar FLOPs (fma + sin/cos equivalents)
-    const FLOPS_PER_DISPATCH: f64 = (ALU_THREADS as f64) * (ALU_ITERS as f64) * 24.0;
+    const ALU_ITERS: u64 = 1024;
+    const FLOPS_PER_DISPATCH: f64 = (ALU_THREADS as f64) * (ALU_ITERS as f64) * 64.0;
 
     let alu_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("alu_bench_shader"),
@@ -280,14 +285,26 @@ var<storage, read_write> buf: array<vec4<f32>>;
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let idx = gid.x;
-    var v = buf[idx] + vec4<f32>(0.13, 0.27, 0.41, 0.59);
-    let c = vec4<f32>(1.00013, 0.99987, 1.00007, 0.99993);
-    let addv = vec4<f32>(0.00031, 0.00019, 0.00023, 0.00011);
-    for (var i: u32 = 0u; i < 256u; i = i + 1u) {
-        v = fma(v, c, addv);
-        v = fma(v, vec4<f32>(0.99991, 1.00009, 0.99997, 1.00003), vec4<f32>(sin(f32(i) * 0.01)));
+    let seed = buf[idx];
+    var a = seed + vec4<f32>(0.11, 0.23, 0.37, 0.49);
+    var b = seed + vec4<f32>(0.53, 0.67, 0.79, 0.83);
+    var c = seed + vec4<f32>(0.17, 0.29, 0.41, 0.61);
+    var d = seed + vec4<f32>(0.19, 0.31, 0.43, 0.71);
+    let k1 = vec4<f32>(1.000013, 0.999987, 1.000007, 0.999993);
+    let k2 = vec4<f32>(0.999991, 1.000009, 0.999997, 1.000003);
+    let o1 = vec4<f32>(0.000031, 0.000019, 0.000023, 0.000011);
+    let o2 = vec4<f32>(0.000017, 0.000029, 0.000013, 0.000037);
+    for (var i: u32 = 0u; i < 1024u; i = i + 1u) {
+        a = fma(a, k1, o1);
+        b = fma(b, k2, o2);
+        c = fma(c, k1, o2);
+        d = fma(d, k2, o1);
+        a = fma(a, b, o1);
+        b = fma(b, c, o2);
+        c = fma(c, d, o1);
+        d = fma(d, a, o2);
     }
-    buf[idx] = v * 0.0001;
+    buf[idx] = (a + b + c + d) * 0.0001;
 }
 "#,
         )),
@@ -360,13 +377,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             let mut pass = enc.begin_compute_pass(&Default::default());
             pass.set_pipeline(&alu_pipeline);
             pass.set_bind_group(0, &alu_bg, &[]);
-            for _ in 0..12 {
+            for _ in 0..16 {
                 pass.dispatch_workgroups(ALU_GROUPS, 1, 1);
             }
         }
         queue.submit(Some(enc.finish()));
         device.poll(wgpu::Maintain::Wait);
-        alu_dispatches += 12;
+        alu_dispatches += 16;
         temp_poll_counter += 1;
         if temp_poll_counter % 8 == 0 {
             if let Some(t) = poll_gpu_quick().map(|g| g.temp_c) {
@@ -492,13 +509,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             let mut pass = enc.begin_compute_pass(&Default::default());
             pass.set_pipeline(&bw_pipeline);
             pass.set_bind_group(0, &bw_bg, &[]);
-            for _ in 0..4 {
+            for _ in 0..16 {
                 pass.dispatch_workgroups(BW_GROUPS_SAFE, 1, 1);
             }
         }
         queue.submit(Some(enc.finish()));
         device.poll(wgpu::Maintain::Wait);
-        bw_passes += 4;
+        bw_passes += 16;
     }
     let bw_secs = bw_start.elapsed().as_secs_f64().max(0.05);
     let vram_bw_gbps = ((bw_passes as f64) * BW_BYTES_PER_PASS / bw_secs / 1.0e9 * 10.0).round()
@@ -508,7 +525,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         peak_temp_c = Some(peak_temp_c.map_or(t, |prev| prev.max(t)));
     }
 
-    let gpu_score = ((gflops_est * 0.9) + (vram_bw_gbps * 12.5))
+    let gpu_score = ((gflops_est * 0.40) + (vram_bw_gbps * 8.0))
         .round()
         .max(100.0) as u32;
 
@@ -655,27 +672,30 @@ pub fn compute_overall_score(
     ssd_score: u32,
     net_score: u32,
 ) -> (u32, String) {
-    let cpu_component = (cpu_single as f64 * 0.30) + (cpu_multi as f64 * 0.22);
-    let gpu_component = gpu_score as f64 * 0.55;
-    let ssd_component = ssd_score as f64 * 0.15;
-    let net_component = net_score as f64 * 0.10;
+    // Exact 100% weight formula: CPU Single 20% + CPU Multi 20% + GPU DX12 45% + SSD 10% + Net 5%
+    let cpu_component = (cpu_single as f64 * 0.20) + (cpu_multi as f64 * 0.20);
+    let gpu_component = gpu_score as f64 * 0.45;
+    let ssd_component = ssd_score as f64 * 0.10;
+    let net_component = net_score as f64 * 0.05;
 
     let overall = (cpu_component + gpu_component + ssd_component + net_component)
         .round()
         .max(100.0) as u32;
 
-    // GPU-aware tiering avoids labeling fast CPUs paired with office/entry GPUs (e.g. T400/iGPU) as Competitive Gaming
-    let tier = if gpu_score < 1_600 {
-        if overall >= 3_000 {
-            "Productividad / Workstation (Limitado por GPU)"
+    // Zero-gap continuous GPU-aware classification:
+    // - Non-gaming GPUs (< 1,800 DX12 pts) are separated into Office vs Workstation
+    // - Gaming GPUs (>= 1,800 DX12 pts) map contiguously across all Global Score intervals
+    let tier = if gpu_score < 1_800 {
+        if overall >= 2_000 {
+            "Workstation / Productividad (GPU básica)"
         } else {
             "Oficina / Entrada"
         }
-    } else if overall >= 10_000 && gpu_score >= 8_000 {
+    } else if overall >= 8_500 {
         "Entusiasta / 4K Extreme"
-    } else if overall >= 6_500 && gpu_score >= 4_500 {
+    } else if overall >= 6_000 {
         "Gaming High-End (1440p)"
-    } else if overall >= 4_000 && gpu_score >= 2_400 {
+    } else if overall >= 3_500 {
         "Gaming Competitivo (1080p)"
     } else {
         "Esports / Gaming 1080p Entrada"
@@ -724,6 +744,7 @@ where
         id: format!("bench_{}", now.timestamp_millis()),
         timestamp: now.format("%Y-%m-%d %H:%M:%S").to_string(),
         note: clean_note,
+        scoring_version: 2,
         cpu_single_score,
         cpu_multi_score,
         cpu_threads_used,
@@ -761,20 +782,21 @@ mod tests {
         let (office_low, tier_office) = compute_overall_score(900, 1800, 600, 500, 400);
         assert_eq!(tier_office, "Oficina / Entrada");
 
-        // Strong workstation CPU (e.g. i7-14700) + entry GPU (e.g. T400) must NOT claim Gaming Competitivo
-        let (workstation, tier_ws) = compute_overall_score(2400, 8000, 1070, 2000, 950);
-        assert_eq!(tier_ws, "Productividad / Workstation (Limitado por GPU)");
+        // Strong CPU (i7-14700) + entry GPU (T400) -> Workstation, NEVER Gaming Competitivo
+        let (workstation, tier_ws) = compute_overall_score(2400, 8000, 1000, 2000, 950);
+        assert_eq!(tier_ws, "Workstation / Productividad (GPU básica)");
 
-        let (_esports, tier_esports) = compute_overall_score(1800, 4500, 1800, 1200, 800);
+        let (_esports, tier_esports) = compute_overall_score(1600, 4000, 2000, 1200, 800);
         assert_eq!(tier_esports, "Esports / Gaming 1080p Entrada");
 
-        let (mid, tier_mid) = compute_overall_score(2400, 7200, 3200, 1800, 900);
+        let (mid, tier_mid) = compute_overall_score(2000, 6000, 4500, 1800, 900);
         assert_eq!(tier_mid, "Gaming Competitivo (1080p)");
 
-        let (_high_end, tier_he) = compute_overall_score(2900, 9500, 6000, 2400, 950);
+        let (_high_end, tier_he) = compute_overall_score(2200, 7500, 9500, 2200, 950);
         assert_eq!(tier_he, "Gaming High-End (1440p)");
 
-        let (high, tier_high) = compute_overall_score(3600, 14000, 11000, 3500, 950);
+        // 16-thread CPU + saturated RTX 3090 -> Entusiasta / 4K Extreme
+        let (high, tier_high) = compute_overall_score(1700, 7000, 15000, 2500, 950);
         assert_eq!(tier_high, "Entusiasta / 4K Extreme");
 
         assert!(office_low < workstation && mid < high);
@@ -796,6 +818,7 @@ mod tests {
             id: "bench_1".to_string(),
             timestamp: "2026-12-01 11:20:00".to_string(),
             note: Some("Test".to_string()),
+            scoring_version: 2,
             cpu_single_score: 2400,
             cpu_multi_score: 8000,
             cpu_threads_used: 16,

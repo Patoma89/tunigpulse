@@ -660,6 +660,7 @@ export interface BenchmarkResult {
   id: string;
   timestamp: string;
   note: string | null;
+  scoringVersion?: number;
   cpuSingleScore: number;
   cpuMultiScore: number;
   cpuThreadsUsed: number;

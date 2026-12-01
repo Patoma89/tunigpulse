@@ -1,11 +1,17 @@
-# TunigPulse v1.3.1
+# TunigPulse v1.3.2
 
 Hecho por **Patoma89** — Centro de diagnóstico, monitoreo térmico y optimización **Hardware-Aware** para Windows, construido con **Tauri v2 (Rust)** + **React + TypeScript + Tailwind CSS v4**.
 
 * **Web oficial (GitHub Pages):** https://patoma89.github.io/tunigpulse/
-* **Descargar v1.3.1:** [Releases (`TunigPulse_1.3.1_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
+* **Descargar v1.3.2:** [Releases (`TunigPulse_1.3.2_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
 
 ---
+
+## Novedades v1.3.2 (Saturación DX12 + Updater sin Rate Limit)
+
+* **Shader GPU DirectX 12 saturado:** Nuevo kernel FP32 FMA de 4 acumuladores (`64` FLOPs/iter, lotes de 16 dispatches en ALU y VRAM) que aprovecha GPUs de gama alta (ej. RTX 3090 / 4080) en lugar de quedar frenado por latencia de sincronización.
+* **Ponderación exacta 100% y Tiers sin huecos:** `GPU 45% + CPU 40% (20% S / 20% M) + SSD 10% + Red 5%`, con umbrales continuos y guía responsiva integrada (sin recorte horizontal y separando fórmulas anteriores al comparar).
+* **Actualizador sin límite de API GitHub:** Consulta primero `latest.json` en GitHub Pages CDN y fallback por redirección web de `/releases/latest`, evitando el error `API rate limit exceeded`.
 
 ## Novedades v1.3.1 (Calibración Benchmark)
 

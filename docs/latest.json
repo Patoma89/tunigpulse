@@ -1,0 +1,9 @@
+﻿{
+    "version":  "1.3.2",
+    "publishedAt":  "2026-12-01",
+    "releaseUrl":  "https://github.com/Patoma89/tunigpulse/releases/tag/v1.3.2",
+    "installerUrl":  "https://github.com/Patoma89/tunigpulse/releases/download/v1.3.2/TunigPulse_1.3.2_x64-setup.exe",
+    "portableUrl":  "https://github.com/Patoma89/tunigpulse/releases/download/v1.3.2/tunigpulse-portable-v1.3.2.exe",
+    "expectedSha256":  "a74780512c10c04046d866e63a1a926ed59dfab763f561ca43d3d5f071acdde0",
+    "releaseNotes":  "Saturacion real GPU DX12 FP32 (RTX 3090 vs T400), ponderacion exacta 100% (GPU 45% + CPU 40% + SSD 10% + Red 5%), Tiers sin huecos y actualizador sin limite de API GitHub."
+}

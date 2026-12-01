@@ -8,6 +8,8 @@ use std::path::Path;
 use std::process::Command;
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+const PAGES_LATEST_JSON: &str = "https://patoma89.github.io/tunigpulse/latest.json";
+const WEB_LATEST_RELEASE: &str = "https://github.com/Patoma89/tunigpulse/releases/latest";
 const GITHUB_API_LATEST: &str = "https://api.github.com/repos/Patoma89/tunigpulse/releases/latest";
 const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/Patoma89/tunigpulse/releases/download/";
 
@@ -110,6 +112,7 @@ struct PsReleasePayload {
     body: Option<String>,
     published_at: Option<String>,
     installer_url: Option<String>,
+    expected_sha256: Option<String>,
 }
 
 pub fn check_app_update() -> Result<AppUpdateInfo, String> {
@@ -117,7 +120,45 @@ pub fn check_app_update() -> Result<AppUpdateInfo, String> {
     let script = format!(
         r#"
 $ErrorActionPreference = 'Stop'
-$rel = Invoke-RestMethod -Uri '{}' -Headers @{{ 'User-Agent' = 'TunigPulse-Updater' }} -TimeoutSec 10
+$headers = @{{ 'User-Agent' = 'TunigPulse-Updater' }}
+
+# 1. Primary: GitHub Pages static latest.json (zero API rate limit)
+try {{
+    $manifest = Invoke-RestMethod -Uri '{}' -Headers $headers -TimeoutSec 8
+    if ($manifest -and $manifest.version -and $manifest.installerUrl) {{
+        [PSCustomObject]@{{
+            tagName = "v$($manifest.version)".TrimStart('v')
+            htmlUrl = "$($manifest.releaseUrl)"
+            body = "$($manifest.releaseNotes)"
+            publishedAt = "$($manifest.publishedAt)"
+            installerUrl = "$($manifest.installerUrl)"
+            expectedSha256 = if ($manifest.expectedSha256) {{ "$($manifest.expectedSha256)" }} else {{ $null }}
+        }} | ConvertTo-Json -Depth 4 -Compress
+        exit 0
+    }}
+}} catch {{}}
+
+# 2. Fallback: GitHub web /releases/latest redirect (zero API rate limit)
+try {{
+    $resp = Invoke-WebRequest -Uri '{}' -UseBasicParsing -MaximumRedirection 5 -TimeoutSec 8
+    $finalUri = "$($resp.BaseResponse.ResponseUri.AbsoluteUri)"
+    if (-not $finalUri -and $resp.Headers.Location) {{ $finalUri = "$($resp.Headers.Location)" }}
+    if ($finalUri -match '/releases/tag/v?([0-9]+\.[0-9]+\.[0-9]+)') {{
+        $ver = $Matches[1]
+        [PSCustomObject]@{{
+            tagName = "v$ver"
+            htmlUrl = "https://github.com/Patoma89/tunigpulse/releases/tag/v$ver"
+            body = ""
+            publishedAt = ""
+            installerUrl = "https://github.com/Patoma89/tunigpulse/releases/download/v$ver/TunigPulse_${{ver}}_x64-setup.exe"
+            expectedSha256 = $null
+        }} | ConvertTo-Json -Depth 4 -Compress
+        exit 0
+    }}
+}} catch {{}}
+
+# 3. Last resort: GitHub REST API
+$rel = Invoke-RestMethod -Uri '{}' -Headers $headers -TimeoutSec 10
 $setupAsset = $rel.assets | Where-Object {{ $_.name -like '*setup.exe' }} | Select-Object -First 1
 if (-not $setupAsset) {{
     $setupAsset = $rel.assets | Where-Object {{ $_.name -like '*.exe' }} | Select-Object -First 1
@@ -128,14 +169,21 @@ if (-not $setupAsset) {{
     body = "$($rel.body)"
     publishedAt = "$($rel.published_at)"
     installerUrl = if ($setupAsset) {{ "$($setupAsset.browser_download_url)" }} else {{ $null }}
+    expectedSha256 = $null
 }} | ConvertTo-Json -Depth 4 -Compress
 "#,
-        GITHUB_API_LATEST
+        PAGES_LATEST_JSON, WEB_LATEST_RELEASE, GITHUB_API_LATEST
     );
 
-    let raw = run_powershell(&script)?;
+    let raw = run_powershell(&script).map_err(|err| {
+        if err.to_lowercase().contains("rate limit") {
+            "GitHub alcanzó el límite temporal de consultas para tu IP. Intentá de nuevo en unos minutos o abrí la página oficial para descargar.".to_string()
+        } else {
+            "No se pudo conectar con GitHub para buscar actualizaciones. Verificá tu conexión a Internet.".to_string()
+        }
+    })?;
     let payload: PsReleasePayload = serde_json::from_str(&raw)
-        .map_err(|e| format!("Error leyendo respuesta de GitHub Releases: {}", e))?;
+        .map_err(|e| format!("Error leyendo respuesta de actualización: {}", e))?;
 
     let latest_tag = payload
         .tag_name
@@ -150,7 +198,10 @@ if (-not $setupAsset) {{
         .collect::<String>();
 
     let notes = payload.body.unwrap_or_default();
-    let expected_sha256 = extract_sha256_for_asset(&notes, payload.installer_url.as_deref());
+    let expected_sha256 = payload
+        .expected_sha256
+        .filter(|s| s.trim().len() == 64)
+        .or_else(|| extract_sha256_for_asset(&notes, payload.installer_url.as_deref()));
 
     Ok(AppUpdateInfo {
         current_version,
@@ -306,5 +357,13 @@ mod tests {
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
         let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn latest_json_payload_parses_cleanly() {
+        let json = r#"{"tagName":"v1.3.2","htmlUrl":"https://github.com/Patoma89/tunigpulse/releases/tag/v1.3.2","body":"Notas","publishedAt":"2026-12-01","installerUrl":"https://github.com/Patoma89/tunigpulse/releases/download/v1.3.2/TunigPulse_1.3.2_x64-setup.exe","expectedSha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}"#;
+        let parsed: PsReleasePayload = serde_json::from_str(json).unwrap();
+        assert_eq!(parsed.tag_name.as_deref(), Some("v1.3.2"));
+        assert!(parsed.expected_sha256.is_some());
     }
 }
