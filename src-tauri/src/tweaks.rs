@@ -427,15 +427,13 @@ pub fn set_tweak_state(
         return Err("Este ajuste está bloqueado en Notebook para proteger la batería y el control térmico.".to_string());
     }
 
-    if !enable {
-        if has_rollback_entry(tweak_id) {
-            let msg = revert_rollback_entry(tweak_id)?;
-            return Ok(TweakActionResult {
-                tweak_id: tweak_id.to_string(),
-                applied: false,
-                message: msg,
-            });
-        }
+    if !enable && has_rollback_entry(tweak_id) {
+        let msg = revert_rollback_entry(tweak_id)?;
+        return Ok(TweakActionResult {
+            tweak_id: tweak_id.to_string(),
+            applied: false,
+            message: msg,
+        });
     }
 
     let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();

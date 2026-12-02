@@ -211,7 +211,7 @@ pub fn get_live_telemetry(state: State<'_, AppState>) -> Result<LiveTelemetry, S
 
         let mut rx_bytes = 0u64;
         let mut tx_bytes = 0u64;
-        for (_name, data) in nets.iter() {
+        for data in nets.values() {
             rx_bytes += data.received();
             tx_bytes += data.transmitted();
         }

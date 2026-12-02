@@ -1,11 +1,17 @@
-# TunigPulse v1.3.3
+# TunigPulse v1.3.4
 
 Hecho por **Patoma89** — Centro de diagnóstico, monitoreo térmico y optimización **Hardware-Aware** para Windows, construido con **Tauri v2 (Rust)** + **React + TypeScript + Tailwind CSS v4**.
 
 * **Web oficial (GitHub Pages):** https://patoma89.github.io/tunigpulse/
-* **Descargar v1.3.3:** [Releases (`TunigPulse_1.3.3_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
+* **Descargar v1.3.4:** [Releases (`TunigPulse_1.3.4_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
 
 ---
+
+## Novedades v1.3.4 (Hardening, Watchdog CPU/NVMe & Pulido)
+
+* **Timeouts seguros en PowerShell (`45s` / `120s`):** Drenaje concurrente de `stdout`/`stderr` y corte automático ante cuelgues de WMI o `winget` sin congelar la interfaz.
+* **Watchdog térmico en bandeja ampliado:** Además de la GPU, vigila en segundo plano temperaturas críticas de **CPU** (Shared Memory) y **discos NVMe** (`IOCTL` nativo).
+* **CSP estricta en WebView2 + Versión dinámica:** Política Content-Security-Policy activa en producción, versión leída desde el runtime de Tauri en barra lateral y Spec Card, formato `< 1 ms` para pings sub-milisegundo al router y **0 warnings** en `cargo clippy --all-targets`.
 
 ## Novedades v1.3.3 (Benchmark Hardware v3 + Multi-NVMe + Puente CPU)
 

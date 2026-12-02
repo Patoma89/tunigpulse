@@ -1,5 +1,5 @@
 use crate::maintenance::is_running_as_admin;
-use crate::powershell::run_powershell;
+use crate::powershell::{run_powershell, run_powershell_with_timeout};
 use crate::security::app_data_dir;
 use chrono::{Local, NaiveDate};
 use serde::{Deserialize, Serialize};
@@ -457,7 +457,7 @@ foreach ($u in $res.Updates) {
 $items | ConvertTo-Json -Depth 3 -Compress
 "#;
 
-    let raw = run_powershell(script)
+    let raw = run_powershell_with_timeout(script, std::time::Duration::from_secs(120))
         .map_err(|e| format!("No se pudo consultar Windows Update (¿sin conexión o servicio detenido?): {}", e))?;
 
     let trimmed = raw.trim();

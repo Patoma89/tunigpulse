@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { Check, Copy, Download, EyeOff, Gauge, Share2, X } from "lucide-react";
 import { getSkinById, SKINS, type SkinId } from "../lib/skins";
 import { getAppSettings, getBenchmarkHistory } from "../lib/tauri";
@@ -27,7 +28,8 @@ function drawFlexCard(
   canvas: HTMLCanvasElement,
   audit: SystemAuditResponse,
   skinId: SkinId,
-  latestBench: BenchmarkResult | null
+  latestBench: BenchmarkResult | null,
+  appVersion: string
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -99,7 +101,7 @@ function drawFlexCard(
   ctx.fill();
   ctx.fillStyle = theme.brandColor;
   ctx.font = "700 13px 'Segoe UI', sans-serif";
-  ctx.fillText("v1.3.3", 290, 81);
+  ctx.fillText(`v${appVersion}`, 290, 81);
 
   ctx.fillStyle = "#94a3b8";
   ctx.font = "500 17px 'Segoe UI', sans-serif";
@@ -309,7 +311,7 @@ function drawFlexCard(
   ctx.fillText(
     fitText(
       ctx,
-      `Generado con TunigPulse v1.3.3 · por Patoma89 · ${p.scannedAt}`,
+      `Generado con TunigPulse v${appVersion} · por Patoma89 · ${p.scannedAt}`,
       820
     ),
     64,
@@ -333,6 +335,7 @@ export function DiscordCardModal({
   const [latestBench, setLatestBench] = useState<BenchmarkResult | null>(null);
   const [includeBenchmark, setIncludeBenchmark] = useState(true);
   const [privacyMode, setPrivacyMode] = useState(false);
+  const [appVersion, setAppVersion] = useState("1.3.4");
   const [copiedPng, setCopiedPng] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -344,6 +347,9 @@ export function DiscordCardModal({
     void getAppSettings()
       .then((cfg) => setPrivacyMode(cfg.privacyMode))
       .catch(() => {});
+    void getVersion()
+      .then((v) => setAppVersion(v))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -352,10 +358,11 @@ export function DiscordCardModal({
         canvasRef.current,
         audit,
         previewSkin,
-        includeBenchmark ? latestBench : null
+        includeBenchmark ? latestBench : null,
+        appVersion
       );
     }
-  }, [audit, previewSkin, includeBenchmark, latestBench]);
+  }, [audit, previewSkin, includeBenchmark, latestBench, appVersion]);
 
   const handleCopyPng = async () => {
     setErrorMsg(null);

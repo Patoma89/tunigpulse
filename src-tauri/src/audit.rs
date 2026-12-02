@@ -65,7 +65,7 @@ pub fn evaluate_audit(profile: &SystemProfile) -> (Vec<AuditFinding>, u8) {
                     id: "power_plan_cpu".to_string(),
                     category: "Energía & CPU".to_string(),
                     severity: AuditSeverity::Optimal,
-                    title: format!("Plan Equilibrado ideal para Intel Thread Director"),
+                    title: "Plan Equilibrado ideal para Intel Thread Director".to_string(),
                     summary: "Tu CPU híbrido (P-Cores + E-Cores) trabaja calibrado con el plan Equilibrado.".to_string(),
                     why_it_matters: "Intel Thread Director depende del plan Equilibrado para asignar juegos a los P-Cores y tareas de fondo a los E-Cores sin sobrecalentar ni desperdiciar boost.".to_string(),
                     hardware_context: profile.cpu.name.clone(),

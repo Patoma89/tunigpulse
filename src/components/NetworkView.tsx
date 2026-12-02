@@ -39,6 +39,9 @@ interface NetworkViewProps {
   isAdmin: boolean;
 }
 
+const formatPingMs = (ms: number) => (ms < 0.5 ? "< 1 ms" : `${ms.toFixed(1)} ms`);
+const formatPingInt = (ms: number) => (ms < 0.5 ? "<1" : ms.toFixed(0));
+
 export function NetworkView({ chassis, isAdmin }: NetworkViewProps) {
   const [audit, setAudit] = useState<NetworkAuditState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -473,14 +476,14 @@ export function NetworkView({ chassis, isAdmin }: NetworkViewProps) {
                       <>
                         <div className="flex items-baseline justify-between pt-1">
                           <span className="text-2xl font-bold text-cyan-300 tabular-nums">
-                            {node.avgMs.toFixed(1)} ms
+                            {formatPingMs(node.avgMs)}
                           </span>
                           <span className={`font-semibold tabular-nums ${jitterColor}`}>
                             Jitter {node.jitterMs.toFixed(1)} ms
                           </span>
                         </div>
                         <div className="flex justify-between text-[11px] text-zinc-400 pt-1 border-t border-white/5">
-                          <span>Min/Max: {node.minMs.toFixed(0)}/{node.maxMs.toFixed(0)} ms</span>
+                          <span>Min/Max: {formatPingInt(node.minMs)}/{formatPingInt(node.maxMs)} ms</span>
                           <span>Loss: {node.packetLossPercent}%</span>
                         </div>
                       </>
@@ -553,12 +556,16 @@ export function NetworkView({ chassis, isAdmin }: NetworkViewProps) {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div className="rounded-xl bg-white/[0.03] border border-white/8 p-3">
                   <span className="text-zinc-400 block">Promedio</span>
-                  <strong className="text-base text-cyan-300 tabular-nums">{liveStats.avg} ms</strong>
+                  <strong className="text-base text-cyan-300 tabular-nums">
+                    {liveStats.loss < 100 ? formatPingMs(liveStats.avg) : "N/D"}
+                  </strong>
                 </div>
                 <div className="rounded-xl bg-white/[0.03] border border-white/8 p-3">
                   <span className="text-zinc-400 block">Min / Max</span>
                   <strong className="text-base text-white tabular-nums">
-                    {liveStats.min} / {liveStats.max} ms
+                    {liveStats.loss < 100
+                      ? `${formatPingInt(liveStats.min)} / ${formatPingInt(liveStats.max)} ms`
+                      : "N/D"}
                   </strong>
                 </div>
                 <div className="rounded-xl bg-white/[0.03] border border-white/8 p-3">

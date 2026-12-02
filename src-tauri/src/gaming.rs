@@ -313,11 +313,11 @@ pub fn activate_gaming_boost_with_trigger(
     }
 
     let mut paused_wsearch = false;
-    if pause_search_indexer && current.wsearch_running {
-        if run_powershell("Stop-Service -Name 'WSearch' -Force -ErrorAction SilentlyContinue").is_ok()
-        {
-            paused_wsearch = true;
-        }
+    if pause_search_indexer
+        && current.wsearch_running
+        && run_powershell("Stop-Service -Name 'WSearch' -Force -ErrorAction SilentlyContinue").is_ok()
+    {
+        paused_wsearch = true;
     }
 
     let session = ActiveBoostSession {
@@ -435,7 +435,7 @@ pub fn decode_startup_approved(bytes: &[u8]) -> bool {
         return true;
     }
     // Windows StartupApproved: 0x02 / 0x06 => enabled, 0x03 / 0x01 => disabled
-    bytes[0] % 2 == 0
+    bytes[0].is_multiple_of(2)
 }
 
 pub fn encode_startup_approved(enable: bool) -> Vec<u8> {

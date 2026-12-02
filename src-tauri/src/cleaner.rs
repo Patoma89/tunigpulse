@@ -199,7 +199,7 @@ pub fn select_old_minidumps(dir: &Path, keep_latest: usize) -> Vec<PathBuf> {
             files.push((mtime, p));
         }
     }
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|a| std::cmp::Reverse(a.0));
     files.into_iter().skip(keep_latest).map(|(_, p)| p).collect()
 }
 
@@ -457,7 +457,7 @@ fn find_steam_redist_items() -> Vec<SteamRedistItem> {
         }
     }
 
-    items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    items.sort_by_key(|a| std::cmp::Reverse(a.size_bytes));
     items
 }
 
@@ -1107,7 +1107,7 @@ pub fn scan_space_radar(root_path: String, min_size_mb: u64) -> Result<SpaceRada
         }
     }
 
-    large_files.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    large_files.sort_by_key(|a| std::cmp::Reverse(a.size_bytes));
     large_files.truncate(30);
 
     let mut top_folders: Vec<LargeFolderEntry> = folder_stats
@@ -1123,7 +1123,7 @@ pub fn scan_space_radar(root_path: String, min_size_mb: u64) -> Result<SpaceRada
             file_count: count,
         })
         .collect();
-    top_folders.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    top_folders.sort_by_key(|a| std::cmp::Reverse(a.size_bytes));
     top_folders.truncate(15);
 
     Ok(SpaceRadarResult {

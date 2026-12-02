@@ -98,17 +98,15 @@ pub fn decode_windows_console_output(bytes: &[u8]) -> String {
     if looks_utf16le {
         let slice = if has_bom { &bytes[2..] } else { bytes };
         let u16s: Vec<u16> = slice
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| u16::from_le_bytes(c))
             .collect();
-        return String::from_utf16_lossy(&u16s)
-            .replace('\0', "")
-            .replace('\r', "");
+        return String::from_utf16_lossy(&u16s).replace(['\0', '\r'], "");
     }
 
-    String::from_utf8_lossy(bytes)
-        .replace('\0', "")
-        .replace('\r', "")
+    String::from_utf8_lossy(bytes).replace(['\0', '\r'], "")
 }
 
 pub fn is_ignored_phantom_pnp_code(code: u32) -> bool {

@@ -708,7 +708,7 @@ fn collect_minidumps() -> Vec<MinidumpInfo> {
             }
         }
     }
-    list.sort_by(|a, b| b.0.cmp(&a.0));
+    list.sort_by_key(|a| std::cmp::Reverse(a.0));
     list.into_iter().take(5).map(|(_, info)| info).collect()
 }
 
@@ -880,7 +880,7 @@ $out | ConvertTo-Json -Depth 6 -Compress
 
     let raw_json = run_powershell(ps_script)?;
     let probe: PsProbeOutput = serde_json::from_str(&raw_json)
-        .map_err(|e| format!("Failed to parse hardware probe JSON: {} | raw={}", e, &raw_json.chars().take(400).collect::<String>()))?;
+        .map_err(|e| format!("Failed to parse hardware probe JSON: {} | raw={}", e, raw_json.chars().take(400).collect::<String>()))?;
 
     let mut sys = System::new();
     sys.refresh_cpu_all();

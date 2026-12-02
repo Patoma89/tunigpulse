@@ -1,4 +1,4 @@
-use crate::powershell::run_powershell;
+use crate::powershell::{run_powershell, run_powershell_with_timeout};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
@@ -6,6 +6,7 @@ use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const PAGES_LATEST_JSON: &str = "https://patoma89.github.io/tunigpulse/latest.json";
@@ -238,7 +239,7 @@ Write-Output '{}'
         escaped_url, escaped_dest, escaped_dest
     );
 
-    run_powershell(&script)?;
+    run_powershell_with_timeout(&script, Duration::from_secs(120))?;
 
     let actual_sha = compute_file_sha256(&dest)?;
     let verified = if let Some(exp) = expected_sha256.map(|s| s.trim()).filter(|s| s.len() == 64) {

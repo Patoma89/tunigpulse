@@ -419,6 +419,48 @@ pub fn poll_gpu_quick() -> Option<GpuThermalDetails> {
     poll_nvidia_gpu_details().or_else(poll_amd_adl_gpu_details)
 }
 
+/// Fast (<2ms, zero PowerShell) thermal poll for the background system tray watchdog:
+/// collects GPU (NVML/ADL), CPU (Shared Memory bridges), and Storage (native IOCTL SMART).
+pub fn poll_watchdog_temps() -> Vec<ThermalSensor> {
+    let mut sensors = Vec::new();
+    let mut seen = HashSet::new();
+
+    if let Some(gpu) = poll_gpu_quick() {
+        let is_amd = gpu.vendor.eq_ignore_ascii_case("AMD");
+        seen.insert(format!("gpu|{}", gpu.name.to_lowercase()));
+        sensors.push(ThermalSensor {
+            id: if is_amd { "gpu_amd_core" } else { "gpu_nvidia_core" }.to_string(),
+            name: gpu.name.clone(),
+            category: "GPU".to_string(),
+            temp_c: gpu.temp_c,
+            source: if is_amd { "AMD ADL" } else { "NVIDIA NVML" }.to_string(),
+            detail: gpu.fan_percent.map(|f| format!("Ventilador {}%", f)),
+        });
+        if let Some(hotspot) = gpu.hotspot_temp_c {
+            sensors.push(ThermalSensor {
+                id: "gpu_amd_hotspot".to_string(),
+                name: format!("{} (Hotspot)", gpu.name),
+                category: "GPU".to_string(),
+                temp_c: hotspot,
+                source: "AMD ADL".to_string(),
+                detail: Some("Sensor Junction / Hotspot".to_string()),
+            });
+        }
+    }
+
+    let (shm_sensors, _) = win_storage_shm::poll_shared_memory_sensors();
+    for s in shm_sensors {
+        if s.category == "CPU" && seen.insert(format!("cpu|{}", s.name.to_lowercase())) {
+            sensors.push(s);
+        }
+    }
+
+    let native_disks = win_storage_shm::poll_native_storage_temps();
+    sensors.extend(build_disk_thermal_sensors(&native_disks));
+
+    sensors
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PsThermalProbe {
@@ -1364,7 +1406,7 @@ if ($acpiZones.Count -eq 0) {
                         .filter(|s| !s.is_empty())
                         .unwrap_or_else(|| format!("SSD / Disco #{}", dev_id));
                     let val = d.temperature_c.unwrap_or(0.0);
-                    if val >= 5.0 && val <= 115.0 && seen_disk_ids.insert(dev_id.clone()) {
+                    if (5.0..=115.0).contains(&val) && seen_disk_ids.insert(dev_id.clone()) {
                         disk_entries.push(DiskEntry {
                             device_id: dev_id,
                             model,
@@ -1423,7 +1465,7 @@ if ($acpiZones.Count -eq 0) {
 
                 for (idx, z) in probe.acpi_zones.unwrap_or_default().into_iter().enumerate() {
                     let val = z.temp_c.unwrap_or(0.0);
-                    if val >= 10.0 && val <= 125.0 {
+                    if (10.0..=125.0).contains(&val) {
                         let inst = z.instance_name.unwrap_or_default();
                         let clean_name = clean_acpi_zone_name(&inst, idx);
                         if seen_names.insert(clean_name.to_lowercase()) {
@@ -1571,5 +1613,10 @@ mod tests {
     fn native_storage_and_shared_memory_probes_do_not_panic() {
         let _ = win_storage_shm::poll_native_storage_temps();
         let _ = win_storage_shm::poll_shared_memory_sensors();
+    }
+
+    #[test]
+    fn watchdog_temps_poll_does_not_panic() {
+        let _ = poll_watchdog_temps();
     }
 }

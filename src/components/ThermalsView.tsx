@@ -470,7 +470,7 @@ export function ThermalsView() {
                   Notificaciones Windows por Temp. Crítica
                 </span>
                 <span className="text-[11px] text-zinc-400">
-                  Te avisa por toast nativo de Windows si tu GPU supera {thresholds.gpuCrit}°C mientras jugás.
+                  Te avisa por toast nativo de Windows si tu GPU, CPU o NVMe supera su umbral crítico mientras jugás.
                 </span>
               </div>
               <input

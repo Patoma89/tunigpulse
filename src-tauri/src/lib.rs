@@ -63,16 +63,24 @@ fn spawn_background_watchdog(app_handle: tauri::AppHandle) {
                     .map(|t| t.elapsed() >= Duration::from_secs(90))
                     .unwrap_or(true);
                 if alert_cooldown_ok {
-                    if let Ok(Some(gpu)) = tokio::task::spawn_blocking(thermals::poll_gpu_quick).await {
-                        if gpu.temp_c >= cfg.gpu_crit_c {
+                    if let Ok(sensors) = tokio::task::spawn_blocking(thermals::poll_watchdog_temps).await {
+                        if let Some((sensor, crit_c)) = sensors.into_iter().find_map(|s| {
+                            let limit = match s.category.as_str() {
+                                "GPU" => Some(cfg.gpu_crit_c),
+                                "CPU" => Some(cfg.cpu_crit_c),
+                                "Almacenamiento" => Some(cfg.ssd_crit_c),
+                                _ => None,
+                            }?;
+                            (s.temp_c >= limit).then_some((s, limit))
+                        }) {
                             last_thermal_alert = Some(Instant::now());
                             let _ = app_handle
                                 .notification()
                                 .builder()
-                                .title("TunigPulse · Alerta Térmica Crítica")
+                                .title(format!("TunigPulse · Alerta Térmica Crítica ({})", sensor.category))
                                 .body(format!(
                                     "{} alcanzó {:.0}°C (umbral {:.0}°C). Revisá ventiladores/flujo de aire.",
-                                    gpu.name, gpu.temp_c, cfg.gpu_crit_c
+                                    sensor.name, sensor.temp_c, crit_c
                                 ))
                                 .show();
                         }

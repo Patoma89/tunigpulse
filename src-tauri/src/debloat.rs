@@ -1,5 +1,5 @@
 use crate::models::ChassisType;
-use crate::powershell::run_powershell;
+use crate::powershell::{run_powershell, run_powershell_with_timeout};
 use crate::security::{
     has_rollback_entry, record_rollback_if_absent, revert_rollback_entry, RegistryBackupItem,
     RollbackActionKind, RollbackEntry,
@@ -690,7 +690,7 @@ pub fn remove_bloat_packages(ids: Vec<String>) -> Result<DebloatActionResult, St
             escaped, escaped
         );
 
-        match run_powershell(&script) {
+        match run_powershell_with_timeout(&script, std::time::Duration::from_secs(120)) {
             Ok(_) => {
                 let _ = record_rollback_if_absent(RollbackEntry {
                     id: format!("rb_appx_{}", spec.id),

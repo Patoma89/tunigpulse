@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import {
   Activity,
   ArrowDownToLine,
@@ -61,6 +63,13 @@ export function Sidebar({
   availableUpdateVersion,
 }: SidebarProps) {
   const currentSkin = getSkinById(skinId);
+  const [appVersion, setAppVersion] = useState("1.3.4");
+
+  useEffect(() => {
+    void getVersion()
+      .then((v) => setAppVersion(v))
+      .catch(() => {});
+  }, []);
 
   return (
     <aside className="w-64 shrink-0 h-screen overflow-y-auto border-r border-white/8 tp-sidebar-bg flex flex-col justify-between p-4">
@@ -188,7 +197,7 @@ export function Sidebar({
                   {isAdmin ? "Admin" : "Estándar"}
                 </span>
               )}
-              <span className="text-cyan-400/80">v1.3.3</span>
+              <span className="text-cyan-400/80">v{appVersion}</span>
             </span>
           </div>
           <button

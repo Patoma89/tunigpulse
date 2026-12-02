@@ -1,5 +1,5 @@
 use crate::models::{AuditFinding, AuditSeverity, BaselineSnapshot, SystemProfile};
-use crate::powershell::run_powershell;
+use crate::powershell::{run_powershell, run_powershell_with_timeout};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -431,7 +431,7 @@ pub fn create_restore_point(description: &str) -> Result<String, String> {
         clean_desc
     );
 
-    match run_powershell(&script) {
+    match run_powershell_with_timeout(&script, std::time::Duration::from_secs(120)) {
         Ok(_) => Ok(format!("Punto de restauración '{}' creado.", clean_desc)),
         Err(err) => {
             if err.contains("1440") || err.to_lowercase().contains("frequency") {

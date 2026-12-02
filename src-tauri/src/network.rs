@@ -981,7 +981,7 @@ mod tests {
             ..healthy_ext.clone()
         };
 
-        let d1 = evaluate_network_diagnosis(Some(&bad_router), &[healthy_ext.clone()]);
+        let d1 = evaluate_network_diagnosis(Some(&bad_router), std::slice::from_ref(&healthy_ext));
         assert_eq!(d1.severity, "critical");
         assert!(d1.verdict.contains("red local"));
 

@@ -163,9 +163,11 @@ mod tests {
         let tmp = std::env::temp_dir().join("tunigpulse_test_settings.json");
         let _ = fs::remove_file(&tmp);
 
-        let mut cfg = AppSettings::default();
-        cfg.minimize_to_tray_on_close = true;
-        cfg.auto_gaming_enabled = true;
+        let cfg = AppSettings {
+            minimize_to_tray_on_close: true,
+            auto_gaming_enabled: true,
+            ..Default::default()
+        };
         save_settings_to(&tmp, &cfg).unwrap();
 
         let loaded = load_settings_from(&tmp);
