@@ -335,7 +335,7 @@ export function DiscordCardModal({
   const [latestBench, setLatestBench] = useState<BenchmarkResult | null>(null);
   const [includeBenchmark, setIncludeBenchmark] = useState(true);
   const [privacyMode, setPrivacyMode] = useState(false);
-  const [appVersion, setAppVersion] = useState("1.3.4");
+  const [appVersion, setAppVersion] = useState("1.3.5");
   const [copiedPng, setCopiedPng] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

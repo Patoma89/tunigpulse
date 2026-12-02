@@ -43,6 +43,7 @@ export function TweaksView({ profile, onAfterChange }: TweaksViewProps) {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [cardFeedback, setCardFeedback] = useState<Record<string, { ok: boolean; msg: string }>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -64,13 +65,22 @@ export function TweaksView({ profile, onAfterChange }: TweaksViewProps) {
     if (tweak.applicability === "blocked" || busyId) return;
     setBusyId(tweak.id);
     setFeedback(null);
+    setCardFeedback((prev) => {
+      const next = { ...prev };
+      delete next[tweak.id];
+      return next;
+    });
     try {
       const res = await applyTweak(tweak.id, !tweak.isApplied);
-      setFeedback({ ok: true, msg: res.message });
+      const fb = { ok: true, msg: res.message };
+      setFeedback(fb);
+      setCardFeedback((prev) => ({ ...prev, [tweak.id]: fb }));
       await load();
       onAfterChange?.();
     } catch (err) {
-      setFeedback({ ok: false, msg: String(err) });
+      const fb = { ok: false, msg: String(err) };
+      setFeedback(fb);
+      setCardFeedback((prev) => ({ ...prev, [tweak.id]: fb }));
     } finally {
       setBusyId(null);
     }
@@ -80,13 +90,22 @@ export function TweaksView({ profile, onAfterChange }: TweaksViewProps) {
     if (busyId) return;
     setBusyId(tweakId);
     setFeedback(null);
+    setCardFeedback((prev) => {
+      const next = { ...prev };
+      delete next[tweakId];
+      return next;
+    });
     try {
       const msg = await revertRollbackEntry(tweakId);
-      setFeedback({ ok: true, msg });
+      const fb = { ok: true, msg };
+      setFeedback(fb);
+      setCardFeedback((prev) => ({ ...prev, [tweakId]: fb }));
       await load();
       onAfterChange?.();
     } catch (err) {
-      setFeedback({ ok: false, msg: String(err) });
+      const fb = { ok: false, msg: String(err) };
+      setFeedback(fb);
+      setCardFeedback((prev) => ({ ...prev, [tweakId]: fb }));
     } finally {
       setBusyId(null);
     }
@@ -231,6 +250,23 @@ export function TweaksView({ profile, onAfterChange }: TweaksViewProps) {
                           </button>
                         )}
                       </div>
+
+                      {cardFeedback[tweak.id] && (
+                        <div
+                          className={`w-full rounded-xl px-3 py-2 text-[11px] border flex items-center gap-2 ${
+                            cardFeedback[tweak.id].ok
+                              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-200"
+                              : "bg-rose-500/10 border-rose-500/30 text-rose-200"
+                          }`}
+                        >
+                          {cardFeedback[tweak.id].ok ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          ) : (
+                            <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                          )}
+                          <span>{cardFeedback[tweak.id].msg}</span>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

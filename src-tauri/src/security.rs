@@ -191,7 +191,12 @@ fn execute_rollback_action(entry: &RollbackEntry) -> Result<(), String> {
     match &entry.action {
         RollbackActionKind::RegistryBatch { items } => {
             for item in items {
-                apply_registry_backup_item(item)?;
+                if let Err(err) = apply_registry_backup_item(item) {
+                    // Legacy rollback entries may contain UCPD-protected TaskbarDa; don't abort restoring sibling keys.
+                    if item.value_name != "TaskbarDa" {
+                        return Err(err);
+                    }
+                }
             }
             if entry.tweak_id == "mouse_accel_off" {
                 let _ = run_powershell(

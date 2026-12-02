@@ -1,11 +1,16 @@
-# TunigPulse v1.3.4
+# TunigPulse v1.3.5
 
 Hecho por **Patoma89** — Centro de diagnóstico, monitoreo térmico y optimización **Hardware-Aware** para Windows, construido con **Tauri v2 (Rust)** + **React + TypeScript + Tailwind CSS v4**.
 
 * **Web oficial (GitHub Pages):** https://patoma89.github.io/tunigpulse/
-* **Descargar v1.3.4:** [Releases (`TunigPulse_1.3.4_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
+* **Descargar v1.3.5:** [Releases (`TunigPulse_1.3.5_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
 
 ---
+
+## Novedades v1.3.5 (Fix Anuncios/Widgets Win11 24H2 + Feedback Inline)
+
+* **Fix "Desactivar Anuncios del Menú Inicio y Widgets" en Windows 11 23H2/24H2:** Desactiva todas las claves de sugerencias patrocinadas (`ContentDeliveryManager` + `Start_IrisRecommendations`), intenta `TaskbarDa` y, si Windows bloquea esa clave por UCPD, aplica la política oficial `HKLM\SOFTWARE\Policies\Microsoft\Dsh\AllowNewsAndInterests` (como Administrador) con aviso claro en modo Estándar y rollback seguro.
+* **Feedback por tarjeta en Optimización:** Los resultados y avisos se muestran directamente dentro de la tarjeta tocada sin tener que subir hasta arriba.
 
 ## Novedades v1.3.4 (Hardening, Watchdog CPU/NVMe & Pulido)
 

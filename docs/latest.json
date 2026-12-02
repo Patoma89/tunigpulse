@@ -1,9 +1,9 @@
 {
-  "version": "1.3.4",
+  "version": "1.3.5",
   "publishedAt": "2026-12-02",
-  "releaseUrl": "https://github.com/Patoma89/tunigpulse/releases/tag/v1.3.4",
-  "installerUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v1.3.4/TunigPulse_1.3.4_x64-setup.exe",
-  "portableUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v1.3.4/tunigpulse-portable-v1.3.4.exe",
-  "expectedSha256": "7dec07a1b6eebc9b464c9036fbe1b7f05fa0bf5cfb281725fa20c93aa32c7bd8",
-  "releaseNotes": "Hardening v1.3.4: timeouts seguros en PowerShell (evita cuelgues WMI/winget), CSP estricta en WebView2, watchdog termico en bandeja ampliado a GPU + CPU + NVMe, version dinamica en UI, formato < 1 ms en Red y 0 warnings en Clippy."
+  "releaseUrl": "https://github.com/Patoma89/tunigpulse/releases/tag/v1.3.5",
+  "installerUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v1.3.5/TunigPulse_1.3.5_x64-setup.exe",
+  "portableUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v1.3.5/tunigpulse-portable-v1.3.5.exe",
+  "expectedSha256": "68ebbd45917e83edbc861699fdba1ee025213dffc3a06132a4cf8ba1e03bc5d1",
+  "releaseNotes": "Fix v1.3.5: el ajuste Desactivar Anuncios del Menu Inicio y Widgets ahora soporta Windows 11 23H2/24H2 (politica oficial AllowNewsAndInterests ante proteccion TaskbarDa), agrega feedback inline dentro de cada tarjeta de Optimizacion y rollback seguro."
 }

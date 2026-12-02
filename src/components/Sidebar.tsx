@@ -63,7 +63,7 @@ export function Sidebar({
   availableUpdateVersion,
 }: SidebarProps) {
   const currentSkin = getSkinById(skinId);
-  const [appVersion, setAppVersion] = useState("1.3.4");
+  const [appVersion, setAppVersion] = useState("1.3.5");
 
   useEffect(() => {
     void getVersion()

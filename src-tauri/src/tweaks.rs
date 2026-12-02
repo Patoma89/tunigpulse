@@ -10,7 +10,7 @@ use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
-use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_WRITE};
 use winreg::RegKey;
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -142,6 +142,36 @@ fn backup_reg_string(hive_name: &str, hive: winreg::HKEY, subkey: &str, value_na
     }
 }
 
+fn delete_reg_value(hive: winreg::HKEY, subkey: &str, value_name: &str) {
+    if let Ok(key) = RegKey::predef(hive).open_subkey_with_flags(subkey, KEY_WRITE) {
+        let _ = key.delete_value(value_name);
+    }
+}
+
+pub fn evaluate_ads_widgets_state(
+    sys_sugg: u32,
+    taskbar_da: u32,
+    dsh_policy_off: bool,
+    has_rollback: bool,
+) -> (bool, Option<String>) {
+    let ads_off = sys_sugg == 0;
+    let widgets_off = taskbar_da == 0 || dsh_policy_off;
+    if ads_off && widgets_off {
+        let label = if dsh_policy_off && taskbar_da != 0 {
+            "Anuncios Off · Widgets Off (Política)"
+        } else {
+            "Anuncios Off · Widgets Off"
+        };
+        (true, Some(label.to_string()))
+    } else if ads_off && has_rollback {
+        (true, Some("Anuncios Off · Widgets requiere Admin".to_string()))
+    } else if ads_off {
+        (false, Some("Anuncios Off · Widgets activo".to_string()))
+    } else {
+        (false, None)
+    }
+}
+
 fn hiberfil_size_gb() -> Option<f64> {
     let p = Path::new(r"C:\hiberfil.sys");
     let meta = fs::metadata(p).ok()?;
@@ -248,7 +278,17 @@ pub fn get_tweaks_list(profile: &SystemProfile) -> Vec<TweakItem> {
         "TaskbarDa",
     )
     .unwrap_or(1);
-    let ads_widgets_off = sys_sugg == 0 && taskbar_da == 0;
+    let dsh_policy_off = read_reg_dword(
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\Policies\Microsoft\Dsh",
+        "AllowNewsAndInterests",
+    ) == Some(0);
+    let (ads_widgets_off, ads_widgets_metric) = evaluate_ads_widgets_state(
+        sys_sugg,
+        taskbar_da,
+        dsh_policy_off,
+        has_rollback_entry("windows_ads_widgets_off"),
+    );
 
     vec![
         TweakItem {
@@ -407,7 +447,7 @@ pub fn get_tweaks_list(profile: &SystemProfile) -> Vec<TweakItem> {
             has_rollback: has_rollback_entry("windows_ads_widgets_off"),
             requires_reboot: false,
             blocked_reason: None,
-            extra_metric: None,
+            extra_metric: ads_widgets_metric,
         },
     ]
 }
@@ -734,43 +774,87 @@ pub fn set_tweak_state(
         "windows_ads_widgets_off" => {
             let cdm = r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager";
             let adv = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
-            let items_spec = [
+            let dsh = r"SOFTWARE\Policies\Microsoft\Dsh";
+            let ad_items = [
                 (cdm, "SubscribedContent-338388Enabled"),
                 (cdm, "SubscribedContent-338389Enabled"),
                 (cdm, "SubscribedContent-353694Enabled"),
                 (cdm, "SubscribedContent-353696Enabled"),
                 (cdm, "SystemPaneSuggestionsEnabled"),
                 (cdm, "SoftLandingEnabled"),
-                (adv, "TaskbarDa"),
+                (adv, "Start_IrisRecommendations"),
+                (adv, "ShowSyncProviderNotifications"),
             ];
+
             if enable {
-                let backups = items_spec
+                let mut backups: Vec<RegistryBackupItem> = ad_items
                     .iter()
                     .map(|(sk, vn)| backup_reg_dword("HKCU", HKEY_CURRENT_USER, sk, vn))
                     .collect();
+
+                for (sk, vn) in ad_items {
+                    write_reg_dword(HKEY_CURRENT_USER, sk, vn, 0)?;
+                }
+
+                // Windows 11 23H2/24H2 UCPD driver can deny writes to HKCU\...\Advanced\TaskbarDa;
+                // capture backups only for keys that actually succeed and fall back to official HKLM Dsh policy.
+                let taskbar_backup = backup_reg_dword("HKCU", HKEY_CURRENT_USER, adv, "TaskbarDa");
+                let taskbar_ok = write_reg_dword(HKEY_CURRENT_USER, adv, "TaskbarDa", 0).is_ok();
+                let mut policy_ok = false;
+
+                if taskbar_ok {
+                    backups.push(taskbar_backup);
+                } else {
+                    let dsh_backup =
+                        backup_reg_dword("HKLM", HKEY_LOCAL_MACHINE, dsh, "AllowNewsAndInterests");
+                    if write_reg_dword(HKEY_LOCAL_MACHINE, dsh, "AllowNewsAndInterests", 0).is_ok()
+                    {
+                        backups.push(dsh_backup);
+                        policy_ok = true;
+                    }
+                }
+
                 record_rollback_if_absent(RollbackEntry {
                     id: format!("rb_{}", tweak_id),
                     tweak_id: tweak_id.to_string(),
                     tweak_name: "Anuncios y Widgets Off".to_string(),
                     category: "Sistema & Privacidad".to_string(),
                     applied_at: now,
-                    summary: "Backup de ContentDeliveryManager y TaskbarDa".to_string(),
+                    summary: if taskbar_ok {
+                        "Backup de ContentDeliveryManager y TaskbarDa".to_string()
+                    } else if policy_ok {
+                        "Backup de ContentDeliveryManager y política Dsh".to_string()
+                    } else {
+                        "Backup de anuncios ContentDeliveryManager".to_string()
+                    },
                     action: RollbackActionKind::RegistryBatch { items: backups },
                 })?;
-            }
-            let val = if enable { 0 } else { 1 };
-            for (sk, vn) in items_spec {
-                write_reg_dword(HKEY_CURRENT_USER, sk, vn, val)?;
-            }
-            Ok(TweakActionResult {
-                tweak_id: tweak_id.to_string(),
-                applied: enable,
-                message: if enable {
+
+                let message = if taskbar_ok {
                     "Anuncios del menú Inicio y Widgets desactivados.".to_string()
+                } else if policy_ok {
+                    "Anuncios del menú Inicio y Widgets desactivados (vía política oficial de Windows; reiniciá el Explorador o sesión para aplicar el botón Widgets).".to_string()
                 } else {
-                    "Sugerencias y Widgets restaurados.".to_string()
-                },
-            })
+                    "Anuncios del menú Inicio desactivados. Windows 11 protege el registro de Widgets: ejecutá TunigPulse como Administrador para aplicar la política oficial o desactivalo en Configuración → Barra de tareas → Widgets.".to_string()
+                };
+
+                Ok(TweakActionResult {
+                    tweak_id: tweak_id.to_string(),
+                    applied: true,
+                    message,
+                })
+            } else {
+                for (sk, vn) in ad_items {
+                    write_reg_dword(HKEY_CURRENT_USER, sk, vn, 1)?;
+                }
+                let _ = write_reg_dword(HKEY_CURRENT_USER, adv, "TaskbarDa", 1);
+                delete_reg_value(HKEY_LOCAL_MACHINE, dsh, "AllowNewsAndInterests");
+                Ok(TweakActionResult {
+                    tweak_id: tweak_id.to_string(),
+                    applied: false,
+                    message: "Sugerencias y Widgets restaurados.".to_string(),
+                })
+            }
         }
         _ => Err(format!("Tweak desconocido: {}", tweak_id)),
     }
@@ -880,5 +964,26 @@ GUID de plan de energía: 381b4222-f694-41f0-9685-ff5bb260df2e  (Equilibrado)
       Índice de configuración de energía CC actual: 0x00000001
 "#;
         assert_eq!(parse_powercfg_ac_hex(spanish_output), Some(0));
+    }
+
+    #[test]
+    fn ads_widgets_state_handles_ucpd_policy_and_standard_user() {
+        assert_eq!(
+            evaluate_ads_widgets_state(0, 0, false, false),
+            (true, Some("Anuncios Off · Widgets Off".to_string()))
+        );
+        assert_eq!(
+            evaluate_ads_widgets_state(0, 1, true, false),
+            (true, Some("Anuncios Off · Widgets Off (Política)".to_string()))
+        );
+        assert_eq!(
+            evaluate_ads_widgets_state(0, 1, false, true),
+            (true, Some("Anuncios Off · Widgets requiere Admin".to_string()))
+        );
+        assert_eq!(
+            evaluate_ads_widgets_state(0, 1, false, false),
+            (false, Some("Anuncios Off · Widgets activo".to_string()))
+        );
+        assert_eq!(evaluate_ads_widgets_state(1, 1, false, false), (false, None));
     }
 }
