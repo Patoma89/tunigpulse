@@ -362,3 +362,15 @@ export async function clearZentimingsAnalysis(): Promise<void> {
 export async function launchZentimings(): Promise<string> {
   return invoke<string>("launch_zentimings");
 }
+
+export async function toggleProlabPciMsi(
+  pnpInstanceId: string,
+  deviceName: string,
+  enable: boolean
+): Promise<string> {
+  return invoke<string>("toggle_prolab_pci_msi", {
+    pnpInstanceId,
+    deviceName,
+    enable,
+  });
+}

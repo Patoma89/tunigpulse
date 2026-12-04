@@ -1,3 +1,4 @@
+use crate::benchmark::load_benchmark_history;
 use crate::models::{ChassisType, CpuVendor, SystemProfile};
 use crate::powershell::run_powershell;
 use crate::security::{
@@ -18,6 +19,10 @@ use winreg::RegKey;
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const BALANCED_GUID: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
+const USB_SUBGROUP: &str = "2a737441-1930-4402-8d77-b2bebba308a3";
+const USB_SELECTIVE_SUSPEND: &str = "48e6b7a6-50f5-4782-a5d4-53bb8f07e226";
+const PCIE_SUBGROUP: &str = "501a4d13-42af-4429-9fd1-a8218c268e20";
+const PCIE_ASPM: &str = "ee12f906-d277-404b-b6da-e5fa1a576df5";
 const DISK_SUBGROUP: &str = "0012ee47-9041-4b5d-9b77-535fba8b1442";
 const DISK_IDLE_TIMEOUT: &str = "6738e2c4-e8a5-4a42-b16a-e040e769756e";
 
@@ -66,6 +71,7 @@ pub struct MsiDeviceItem {
     pub pnp_instance_id: String,
     pub msi_supported: Option<bool>,
     pub recommended: bool,
+    pub has_rollback: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -175,9 +181,23 @@ pub struct BiosAndRamLab {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RoadmapStep {
+    pub phase: String,
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub detail: String,
+    pub target_tab: Option<String>,
+    pub action_label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProLabScanReport {
     pub scanned_at: String,
     pub is_admin: bool,
+    pub roadmap_score_percent: u8,
+    pub roadmap_steps: Vec<RoadmapStep>,
     pub wpbt: WpbtAudit,
     pub stability: StabilityEventRadar,
     pub msi_devices: Vec<MsiDeviceItem>,
@@ -198,6 +218,7 @@ struct PsProLabProbe {
     usb_controllers: Option<Vec<PsUsbItem>>,
     clipboard_ok: Option<bool>,
     game_pass_ok: Option<bool>,
+    restore_point_count: Option<u32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -735,6 +756,8 @@ $gsSvc = Get-Service -Name 'GamingServices' -ErrorAction SilentlyContinue
 $xblSvc = Get-Service -Name 'XblAuthManager' -ErrorAction SilentlyContinue
 $gpOk = ($null -eq $gsSvc -or $gsSvc.StartType -ne 'Disabled') -and ($null -eq $xblSvc -or $xblSvc.StartType -ne 'Disabled')
 
+$rpCount = try { @(Get-ComputerRestorePoint -ErrorAction Stop).Count } catch { 0 }
+
 [PSCustomObject]@{
   oemInjectors = @($oemList)
   events = @($eventsList)
@@ -743,6 +766,7 @@ $gpOk = ($null -eq $gsSvc -or $gsSvc.StartType -ne 'Disabled') -and ($null -eq $
   usbControllers = @($usbList)
   clipboardOk = $clipOk
   gamePassOk = $gpOk
+  restorePointCount = [uint32]$rpCount
 } | ConvertTo-Json -Depth 4 -Compress
 "#;
 
@@ -755,6 +779,7 @@ $gpOk = ($null -eq $gsSvc -or $gsSvc.StartType -ne 'Disabled') -and ($null -eq $
             usb_controllers: None,
             clipboard_ok: None,
             game_pass_ok: None,
+            restore_point_count: None,
         };
     };
 
@@ -766,7 +791,308 @@ $gpOk = ($null -eq $gsSvc -or $gsSvc.StartType -ne 'Disabled') -and ($null -eq $
         usb_controllers: None,
         clipboard_ok: None,
         game_pass_ok: None,
+        restore_point_count: None,
     })
+}
+
+pub fn is_valid_pci_instance_id(id: &str) -> bool {
+    let trimmed = id.trim();
+    if trimmed.len() < 5 || trimmed.len() > 200 || trimmed.contains("..") {
+        return false;
+    }
+    if !trimmed[..4].eq_ignore_ascii_case(r"PCI\") {
+        return false;
+    }
+    trimmed.chars().all(|c| {
+        c.is_ascii_alphanumeric() || matches!(c, '\\' | '&' | '_' | '-' | '.')
+    })
+}
+
+fn msi_tweak_id(instance_id: &str) -> String {
+    let slug: String = instance_id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!("prolab_msi_{}", slug)
+}
+
+pub struct RoadmapContext<'a> {
+    pub profile: &'a SystemProfile,
+    pub restore_point_count: u32,
+    pub wpbt: &'a WpbtAudit,
+    pub stability: &'a StabilityEventRadar,
+    pub msi_devices: &'a [MsiDeviceItem],
+    pub storage: &'a MixedStorageAudit,
+    pub streaming_gpu: &'a StreamingGpuAudit,
+    pub utility_guards: &'a UtilityGuardAudit,
+    pub bios_ram: &'a BiosAndRamLab,
+    pub usb_suspend_off: bool,
+    pub pcie_aspm_off: bool,
+    pub mouse_accel_off: bool,
+    pub ads_widgets_off: bool,
+    pub has_benchmark_run: bool,
+}
+
+pub fn build_roadmap_0_to_100(ctx: &RoadmapContext<'_>) -> (u8, Vec<RoadmapStep>) {
+    let p = ctx.profile;
+    let is_laptop = p.os.chassis == ChassisType::Laptop;
+    let mut steps = Vec::with_capacity(10);
+
+    // 1. Fase 0 - Restore Point
+    steps.push(RoadmapStep {
+        phase: "Fase 0".to_string(),
+        id: "step_restore_point".to_string(),
+        title: "Punto de Restauración y Respaldo".to_string(),
+        status: if ctx.restore_point_count > 0 { "done" } else { "attention" }.to_string(),
+        detail: if ctx.restore_point_count > 0 {
+            format!("{} punto(s) de restauración disponibles en Windows.", ctx.restore_point_count)
+        } else {
+            "No se detectaron puntos de restauración recientes. Creá uno antes de tocar el sistema.".to_string()
+        },
+        target_tab: Some("security".to_string()),
+        action_label: Some("Ir a Seguridad".to_string()),
+    });
+
+    // 2. Fase 0 - Stability Radar
+    let stab_ok = ctx.stability.whea_error_count == 0 && ctx.stability.nvlddmkm_reset_count == 0;
+    steps.push(RoadmapStep {
+        phase: "Fase 0".to_string(),
+        id: "step_stability_radar".to_string(),
+        title: "Estabilidad Silenciosa (WHEA / nvlddmkm 7d)".to_string(),
+        status: if stab_ok { "done" } else { "attention" }.to_string(),
+        detail: if stab_ok {
+            "0 errores WHEA-Logger y 0 resets de driver gráfico en los últimos 7 días.".to_string()
+        } else {
+            format!(
+                "Detectados {} WHEA y {} nvlddmkm/Display en 7 días. Revisá voltajes/undervolt/cables.",
+                ctx.stability.whea_error_count, ctx.stability.nvlddmkm_reset_count
+            )
+        },
+        target_tab: Some("prolab:forensics".to_string()),
+        action_label: Some("Ver Radar".to_string()),
+    });
+
+    // 3. Fase 1 - Platform, BIOS, ReBAR & WPBT
+    let chipset_ok = p.cpu.vendor != CpuVendor::Amd || p.cpu.amd_chipset_driver_ok != Some(false);
+    let rebar_missing = p
+        .gpus
+        .iter()
+        .any(|g| g.vram_gb >= 6.0 && g.rebar_enabled != Some(true));
+    let ram_ok = !p.ram.suspected_no_xmp && !p.ram.suspected_wrong_slots;
+    let oem_running = ctx.wpbt.detected_oem_injectors.iter().any(|o| o.running);
+    let wpbt_ok = ctx.wpbt.disable_wpbt_execution || !oem_running;
+
+    let mut plat_issues = Vec::new();
+    if !chipset_ok {
+        plat_issues.push("driver Chipset AMD faltante");
+    }
+    if rebar_missing {
+        plat_issues.push("Resizable BAR inactivo en GPU");
+    }
+    if !ram_ok {
+        plat_issues.push("RAM sin XMP/EXPO o en slots contiguos");
+    }
+    if !wpbt_ok {
+        plat_issues.push("servicios OEM/Armoury Crate activos");
+    }
+
+    steps.push(RoadmapStep {
+        phase: "Fase 1".to_string(),
+        id: "step_platform_bios_wpbt".to_string(),
+        title: "Plataforma, BIOS, ReBAR & WPBT OEM".to_string(),
+        status: if plat_issues.is_empty() { "done" } else { "attention" }.to_string(),
+        detail: if plat_issues.is_empty() {
+            format!(
+                "{} {} (BIOS {}), ReBAR/RAM OK y sin inyección OEM activa.",
+                p.motherboard.manufacturer, p.motherboard.product, p.motherboard.bios_version
+            )
+        } else {
+            format!("Pendiente revisar: {}.", plat_issues.join(", "))
+        },
+        target_tab: Some("prolab:zentimings_bios".to_string()),
+        action_label: Some("Ver BIOS & WPBT".to_string()),
+    });
+
+    // 4. Fase 2 - Power Hardware-Aware
+    let is_balanced = p.power_and_gaming.plan_kind == "Balanced"
+        || p.power_and_gaming.plan_kind == "AmdRyzenBalanced";
+    let power_ok = if is_laptop {
+        is_balanced
+    } else {
+        is_balanced && ctx.usb_suspend_off && ctx.pcie_aspm_off
+    };
+    steps.push(RoadmapStep {
+        phase: "Fase 2".to_string(),
+        id: "step_power_hardware_aware".to_string(),
+        title: "Energía Hardware-Aware (CPPC2 / ASPM / USB)".to_string(),
+        status: if power_ok { "done" } else { "attention" }.to_string(),
+        detail: if power_ok {
+            "Plan Equilibrado + USB Selective Suspend OFF + PCIe ASPM OFF verificados.".to_string()
+        } else {
+            format!(
+                "Plan: {} · USB Suspend OFF: {} · PCIe ASPM OFF: {}.",
+                p.power_and_gaming.active_plan_name,
+                if ctx.usb_suspend_off { "Sí" } else { "No" },
+                if ctx.pcie_aspm_off { "Sí" } else { "No" }
+            )
+        },
+        target_tab: Some("tweaks".to_string()),
+        action_label: Some("Ir a Optimización".to_string()),
+    });
+
+    // 5. Fase 2 - Gaming Flags, Game Pass & .ini
+    let gaming_ok = p.power_and_gaming.game_mode_enabled
+        && !p.power_and_gaming.game_dvr_background_recording
+        && ctx.mouse_accel_off
+        && ctx.utility_guards.clipboard_service_ok
+        && ctx.utility_guards.game_pass_services_ok;
+    steps.push(RoadmapStep {
+        phase: "Fase 2".to_string(),
+        id: "step_gaming_flags".to_string(),
+        title: "Gaming Flags, Game Pass & Modo .ini".to_string(),
+        status: if gaming_ok { "done" } else { "attention" }.to_string(),
+        detail: if gaming_ok {
+            "Game Mode ON, GameDVR OFF, Mouse 1:1, cbdhsvc (Recortes) y Game Pass intactos.".to_string()
+        } else {
+            format!(
+                "GameMode: {} · GameDVR: {} · Mouse 1:1: {} · Recortes/GamePass OK: {}/{}.",
+                if p.power_and_gaming.game_mode_enabled { "ON" } else { "OFF" },
+                if p.power_and_gaming.game_dvr_background_recording { "ON" } else { "OFF" },
+                if ctx.mouse_accel_off { "Sí" } else { "No" },
+                if ctx.utility_guards.clipboard_service_ok { "Sí" } else { "No" },
+                if ctx.utility_guards.game_pass_services_ok { "Sí" } else { "No" }
+            )
+        },
+        target_tab: Some("tweaks".to_string()),
+        action_label: Some("Ajustar en Tweaks".to_string()),
+    });
+
+    // 6. Fase 2 - Debloat
+    steps.push(RoadmapStep {
+        phase: "Fase 2".to_string(),
+        id: "step_debloat_safelist".to_string(),
+        title: "Debloater Quirúrgico (Sin romper Game Pass)".to_string(),
+        status: if ctx.ads_widgets_off { "done" } else { "optional" }.to_string(),
+        detail: if ctx.ads_widgets_off {
+            "Anuncios/Widgets apagados. Game Pass, Calculadora, Bloc de notas y Recortes protegidos."
+                .to_string()
+        } else {
+            "Podés quitar apps preinstaladas (Clima, Noticias, Clipchamp) manteniendo Game Pass, Calculadora, Bloc de notas y Recortes blindados.".to_string()
+        },
+        target_tab: Some("debloat".to_string()),
+        action_label: Some("Abrir Debloater".to_string()),
+    });
+
+    // 7. Fase 3 - PCIe MSI Mode
+    let msi_all_on = !ctx.msi_devices.is_empty()
+        && ctx
+            .msi_devices
+            .iter()
+            .all(|d| d.msi_supported == Some(true));
+    steps.push(RoadmapStep {
+        phase: "Fase 3".to_string(),
+        id: "step_pcie_msi".to_string(),
+        title: "Interrupciones PCIe (Modo MSI)".to_string(),
+        status: if msi_all_on { "done" } else { "attention" }.to_string(),
+        detail: if msi_all_on {
+            format!("{} dispositivo(s) PCIe (GPU/NVMe/Red) operando en Modo MSI.", ctx.msi_devices.len())
+        } else if ctx.msi_devices.is_empty() {
+            "No se enumeraron dispositivos PCIe en la auditoría actual.".to_string()
+        } else {
+            let pending = ctx
+                .msi_devices
+                .iter()
+                .filter(|d| d.msi_supported != Some(true))
+                .count();
+            format!("{} dispositivo(s) PCIe sin MSISupported=1. Activables en 1 clic con rollback.", pending)
+        },
+        target_tab: Some("prolab:forensics".to_string()),
+        action_label: Some("Revisar Modo MSI".to_string()),
+    });
+
+    // 8. Fase 3 - GPU, HAGS & Streaming
+    let has_streaming = !ctx.streaming_gpu.detected_streaming_apps.is_empty();
+    let gpu_upper = ctx
+        .streaming_gpu
+        .gpu_name
+        .as_deref()
+        .unwrap_or("")
+        .to_uppercase();
+    let is_rtx_30 = gpu_upper.contains("RTX 30");
+    let bad_hags = has_streaming && is_rtx_30 && ctx.streaming_gpu.hags_enabled == Some(true);
+    let gpu_warn = ctx.streaming_gpu.multimonitor_idle_power_warning
+        || ctx.streaming_gpu.afterburner_power_polling_warning
+        || bad_hags;
+
+    steps.push(RoadmapStep {
+        phase: "Fase 3".to_string(),
+        id: "step_gpu_streaming".to_string(),
+        title: "GPU, HAGS, Multimonitor & Streaming Lab".to_string(),
+        status: if gpu_warn {
+            "attention"
+        } else if !has_streaming || !is_rtx_30 || ctx.streaming_gpu.hags_enabled == Some(false) {
+            "done"
+        } else {
+            "optional"
+        }
+        .to_string(),
+        detail: if gpu_warn {
+            "Se detectó alerta en reposo multimonitor, sondeo GPU Power en Afterburner o HAGS ON con RTX 30 + streaming.".to_string()
+        } else {
+            "Sin alertas críticas de consumo/Afterburner. Revisá guía de Undervolt Ctrl+F y Sync en GPU Lab.".to_string()
+        },
+        target_tab: Some("prolab:gpu_stream".to_string()),
+        action_label: Some("Abrir GPU Lab".to_string()),
+    });
+
+    // 9. Fase 4 - Mixed Storage
+    let storage_ok = ctx.storage.trim_enabled != Some(false)
+        && !ctx.storage.pagefile_on_hdd
+        && (ctx.storage.hdd_count == 0
+            || is_laptop
+            || ctx.storage.hdd_spindown_ac_secs == Some(0));
+    steps.push(RoadmapStep {
+        phase: "Fase 4".to_string(),
+        id: "step_mixed_storage".to_string(),
+        title: "Almacenamiento Mixto (NVMe / SSD / HDD)".to_string(),
+        status: if storage_ok { "done" } else { "attention" }.to_string(),
+        detail: if storage_ok {
+            format!(
+                "TRIM OK, Pagefile fuera de HDD y Spin-Down HDD controlado ({} NVMe · {} SSD · {} HDD).",
+                ctx.storage.nvme_count, ctx.storage.sata_ssd_count, ctx.storage.hdd_count
+            )
+        } else {
+            "Revisá TRIM NTFS, Pagefile en HDD o apagado automático (spin-down) de tu disco mecánico.".to_string()
+        },
+        target_tab: Some("prolab:forensics".to_string()),
+        action_label: Some("Revisar Discos".to_string()),
+    });
+
+    // 10. Fase 4 & 5 - Network, ZenTimings & Benchmark
+    let closing_ok = ctx.bios_ram.saved_zen_analysis.is_some() || ctx.has_benchmark_run;
+    steps.push(RoadmapStep {
+        phase: "Fase 4 & 5".to_string(),
+        id: "step_net_zen_bench".to_string(),
+        title: "Red, ZenTimings & Benchmark Antes/Después".to_string(),
+        status: if closing_ok { "done" } else { "optional" }.to_string(),
+        detail: if closing_ok {
+            "Tenés evaluación ZenTimings o Benchmark guardado. Completá la auditoría de Red & Latencia (EEE/DNS/Upload).".to_string()
+        } else {
+            "Corré un Benchmark Express (antes/después), validá ZenTimings y revisá EEE/DNS en Red & Latencia.".to_string()
+        },
+        target_tab: Some("benchmark".to_string()),
+        action_label: Some("Ir a Benchmark".to_string()),
+    });
+
+    let done_count = steps.iter().filter(|s| s.status == "done").count();
+    let score = ((done_count as f64 / steps.len() as f64) * 100.0).round() as u8;
+    (score, steps)
 }
 
 pub fn scan_pro_lab(profile: &SystemProfile, is_admin: bool) -> ProLabScanReport {
@@ -818,16 +1144,21 @@ pub fn scan_pro_lab(profile: &SystemProfile, is_admin: bool) -> ProLabScanReport
         })
         .collect();
 
-    let msi_devices = probe
+    let msi_devices: Vec<MsiDeviceItem> = probe
         .msi_devices
         .unwrap_or_default()
         .into_iter()
-        .map(|m| MsiDeviceItem {
-            device_name: m.device_name.unwrap_or_else(|| "Dispositivo PCIe".to_string()),
-            category: m.category.unwrap_or_else(|| "PCIe".to_string()),
-            pnp_instance_id: m.pnp_instance_id.unwrap_or_default(),
-            msi_supported: m.msi_supported,
-            recommended: m.recommended.unwrap_or(true),
+        .map(|m| {
+            let inst = m.pnp_instance_id.unwrap_or_default();
+            let has_rb = !inst.is_empty() && has_rollback_entry(&msi_tweak_id(&inst));
+            MsiDeviceItem {
+                device_name: m.device_name.unwrap_or_else(|| "Dispositivo PCIe".to_string()),
+                category: m.category.unwrap_or_else(|| "PCIe".to_string()),
+                pnp_instance_id: inst,
+                msi_supported: m.msi_supported,
+                recommended: m.recommended.unwrap_or(true),
+                has_rollback: has_rb,
+            }
         })
         .collect();
 
@@ -903,68 +1234,158 @@ pub fn scan_pro_lab(profile: &SystemProfile, is_admin: bool) -> ProLabScanReport
         "HideFileExt",
     ) == Some(0);
 
+    let wpbt = WpbtAudit {
+        disable_wpbt_execution: disable_wpbt,
+        has_rollback: has_rollback_entry("prolab_wpbt_block"),
+        detected_oem_injectors: oem_injectors,
+    };
+    let stability = StabilityEventRadar {
+        window_days: 7,
+        whea_error_count: whea_count,
+        nvlddmkm_reset_count: nv_count,
+        gaming_services_error_count: gs_count,
+        recent_events,
+    };
+    let storage = MixedStorageAudit {
+        nvme_count,
+        sata_ssd_count,
+        hdd_count,
+        hdd_spindown_ac_secs,
+        hdd_spindown_has_rollback: has_rollback_entry("prolab_hdd_spindown_off"),
+        trim_enabled,
+        pagefile_on_hdd: profile.power_and_gaming.pagefile_on_hdd_when_ssd_exists,
+        pagefile_locations: profile.power_and_gaming.pagefile_locations.clone(),
+    };
+    let streaming_gpu = StreamingGpuAudit {
+        detected_streaming_apps,
+        detected_cooler_displays,
+        hags_enabled,
+        hags_has_rollback: has_rollback_entry("prolab_hags_toggle"),
+        hags_recommendation,
+        gpu_name,
+        gpu_idle_power_w,
+        gpu_power_limit_w: nv.as_ref().and_then(|g| g.power_limit_w),
+        gpu_core_clock_mhz: nv.as_ref().and_then(|g| g.core_clock_mhz),
+        gpu_mem_clock_mhz: nv.as_ref().and_then(|g| g.mem_clock_mhz),
+        gpu_temp_c: nv.as_ref().and_then(|g| g.temp_c),
+        gpu_util_percent,
+        multimonitor_idle_power_warning,
+        afterburner_detected,
+        afterburner_power_polling_warning,
+        undervolt_guidance,
+        sync_guidance,
+    };
+    let utility_guards = UtilityGuardAudit {
+        file_extensions_visible,
+        ini_mode_has_rollback: has_rollback_entry("prolab_ini_editor_mode"),
+        clipboard_service_ok: probe.clipboard_ok.unwrap_or(true),
+        game_pass_services_ok: probe.game_pass_ok.unwrap_or(true),
+    };
+    let bios_ram = BiosAndRamLab {
+        motherboard_vendor: profile.motherboard.manufacturer.clone(),
+        motherboard_model: profile.motherboard.product.clone(),
+        bios_version: profile.motherboard.bios_version.clone(),
+        bios_date: profile.motherboard.bios_date.clone(),
+        zen_timings_path: find_zentimings_exe(),
+        saved_zen_analysis: load_saved_zentimings(),
+        bios_checklist: build_bios_checklist(profile),
+    };
+
+    let usb_suspend_off = query_powercfg_ac_value(scheme, USB_SUBGROUP, USB_SELECTIVE_SUSPEND) == Some(0);
+    let pcie_aspm_off = query_powercfg_ac_value(scheme, PCIE_SUBGROUP, PCIE_ASPM) == Some(0);
+    let mouse_speed = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Control Panel\Mouse")
+        .ok()
+        .and_then(|k| k.get_value::<String, _>("MouseSpeed").ok())
+        .unwrap_or_else(|| "1".to_string());
+    let mouse_accel_off = mouse_speed == "0";
+    let ads_widgets_off = read_reg_dword(
+        HKEY_CURRENT_USER,
+        r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager",
+        "SystemPaneSuggestionsEnabled",
+    ) == Some(0);
+    let has_benchmark_run = !load_benchmark_history().is_empty();
+
+    let roadmap_ctx = RoadmapContext {
+        profile,
+        restore_point_count: probe.restore_point_count.unwrap_or(0),
+        wpbt: &wpbt,
+        stability: &stability,
+        msi_devices: &msi_devices,
+        storage: &storage,
+        streaming_gpu: &streaming_gpu,
+        utility_guards: &utility_guards,
+        bios_ram: &bios_ram,
+        usb_suspend_off,
+        pcie_aspm_off,
+        mouse_accel_off,
+        ads_widgets_off,
+        has_benchmark_run,
+    };
+    let (roadmap_score_percent, roadmap_steps) = build_roadmap_0_to_100(&roadmap_ctx);
+
     ProLabScanReport {
         scanned_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
         is_admin,
-        wpbt: WpbtAudit {
-            disable_wpbt_execution: disable_wpbt,
-            has_rollback: has_rollback_entry("prolab_wpbt_block"),
-            detected_oem_injectors: oem_injectors,
-        },
-        stability: StabilityEventRadar {
-            window_days: 7,
-            whea_error_count: whea_count,
-            nvlddmkm_reset_count: nv_count,
-            gaming_services_error_count: gs_count,
-            recent_events,
-        },
+        roadmap_score_percent,
+        roadmap_steps,
+        wpbt,
+        stability,
         msi_devices,
-        storage: MixedStorageAudit {
-            nvme_count,
-            sata_ssd_count,
-            hdd_count,
-            hdd_spindown_ac_secs,
-            hdd_spindown_has_rollback: has_rollback_entry("prolab_hdd_spindown_off"),
-            trim_enabled,
-            pagefile_on_hdd: profile.power_and_gaming.pagefile_on_hdd_when_ssd_exists,
-            pagefile_locations: profile.power_and_gaming.pagefile_locations.clone(),
-        },
-        streaming_gpu: StreamingGpuAudit {
-            detected_streaming_apps,
-            detected_cooler_displays,
-            hags_enabled,
-            hags_has_rollback: has_rollback_entry("prolab_hags_toggle"),
-            hags_recommendation,
-            gpu_name,
-            gpu_idle_power_w,
-            gpu_power_limit_w: nv.as_ref().and_then(|g| g.power_limit_w),
-            gpu_core_clock_mhz: nv.as_ref().and_then(|g| g.core_clock_mhz),
-            gpu_mem_clock_mhz: nv.as_ref().and_then(|g| g.mem_clock_mhz),
-            gpu_temp_c: nv.as_ref().and_then(|g| g.temp_c),
-            gpu_util_percent,
-            multimonitor_idle_power_warning,
-            afterburner_detected,
-            afterburner_power_polling_warning,
-            undervolt_guidance,
-            sync_guidance,
-        },
+        storage,
+        streaming_gpu,
         usb_controllers,
-        utility_guards: UtilityGuardAudit {
-            file_extensions_visible,
-            ini_mode_has_rollback: has_rollback_entry("prolab_ini_editor_mode"),
-            clipboard_service_ok: probe.clipboard_ok.unwrap_or(true),
-            game_pass_services_ok: probe.game_pass_ok.unwrap_or(true),
-        },
-        bios_ram: BiosAndRamLab {
-            motherboard_vendor: profile.motherboard.manufacturer.clone(),
-            motherboard_model: profile.motherboard.product.clone(),
-            bios_version: profile.motherboard.bios_version.clone(),
-            bios_date: profile.motherboard.bios_date.clone(),
-            zen_timings_path: find_zentimings_exe(),
-            saved_zen_analysis: load_saved_zentimings(),
-            bios_checklist: build_bios_checklist(profile),
-        },
+        utility_guards,
+        bios_ram,
     }
+}
+
+pub fn toggle_pci_msi_mode(
+    pnp_instance_id: &str,
+    device_name: &str,
+    enable: bool,
+) -> Result<String, String> {
+    if !is_valid_pci_instance_id(pnp_instance_id) {
+        return Err("ID de instancia PCIe inválido; operación bloqueada por seguridad.".to_string());
+    }
+
+    let tweak_id = msi_tweak_id(pnp_instance_id);
+    if !enable && has_rollback_entry(&tweak_id) {
+        return revert_rollback_entry(&tweak_id);
+    }
+
+    let subkey = format!(
+        r"SYSTEM\CurrentControlSet\Enum\{}\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties",
+        pnp_instance_id.trim()
+    );
+    let backup = backup_reg_dword("HKLM", HKEY_LOCAL_MACHINE, &subkey, "MSISupported");
+    let target_val = if enable { 1 } else { 0 };
+
+    write_reg_dword(HKEY_LOCAL_MACHINE, &subkey, "MSISupported", target_val).map_err(|e| {
+        format!(
+            "{} (Cambiar Modo MSI PCIe requiere ejecutar TunigPulse como Administrador).",
+            e
+        )
+    })?;
+
+    record_rollback_if_absent(RollbackEntry {
+        id: format!("rb_{}", tweak_id),
+        tweak_id,
+        tweak_name: format!("Modo MSI PCIe ({})", device_name),
+        category: "Laboratorio Pro".to_string(),
+        applied_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        summary: format!("{} · MSISupported = {}", pnp_instance_id, target_val),
+        action: RollbackActionKind::RegistryBatch {
+            items: vec![backup],
+        },
+    })?;
+
+    Ok(format!(
+        "Modo MSI {} para {} (MSISupported = {}). Reiniciá Windows para aplicar el cambio en el bus PCIe.",
+        if enable { "activado" } else { "desactivado" },
+        device_name,
+        target_val
+    ))
 }
 
 pub fn toggle_wpbt_block(enable: bool) -> Result<String, String> {
@@ -1582,5 +2003,105 @@ mod tests {
             Some(false)
         );
         assert_eq!(parse_trim_output("unrelated output"), None);
+    }
+
+    #[test]
+    fn pci_instance_id_validator_rejects_traversal_and_non_pci() {
+        assert!(is_valid_pci_instance_id(r"PCI\VEN_10DE&DEV_2204&SUBSYS_1234&REV_A1\4&1234ABCD&0&0008"));
+        assert!(!is_valid_pci_instance_id(r"USB\VID_046D&PID_C539\5&1234"));
+        assert!(!is_valid_pci_instance_id(r"PCI\VEN_10DE\..\BAD"));
+        assert!(!is_valid_pci_instance_id("PCI\\VEN_10DE;whoami"));
+    }
+
+    #[test]
+    fn roadmap_builder_computes_progress_and_flags_pending_items() {
+        let profile = test_profile("ZOTAC GAMING GeForce RTX 3090 Trinity");
+        let wpbt = WpbtAudit {
+            disable_wpbt_execution: true,
+            has_rollback: true,
+            detected_oem_injectors: vec![],
+        };
+        let stability = StabilityEventRadar {
+            window_days: 7,
+            whea_error_count: 0,
+            nvlddmkm_reset_count: 0,
+            gaming_services_error_count: 0,
+            recent_events: vec![],
+        };
+        let msi_devices = vec![MsiDeviceItem {
+            device_name: "NVIDIA RTX 3090".to_string(),
+            category: "GPU".to_string(),
+            pnp_instance_id: r"PCI\VEN_10DE&DEV_2204\4&123".to_string(),
+            msi_supported: Some(false),
+            recommended: true,
+            has_rollback: false,
+        }];
+        let storage = MixedStorageAudit {
+            nvme_count: 2,
+            sata_ssd_count: 1,
+            hdd_count: 1,
+            hdd_spindown_ac_secs: Some(1200),
+            hdd_spindown_has_rollback: false,
+            trim_enabled: Some(true),
+            pagefile_on_hdd: false,
+            pagefile_locations: vec![r"C:\pagefile.sys".to_string()],
+        };
+        let streaming_gpu = StreamingGpuAudit {
+            detected_streaming_apps: vec!["Meld Studio (Activo)".to_string()],
+            detected_cooler_displays: vec!["Thermalright TRCC (Activo)".to_string()],
+            hags_enabled: Some(false),
+            hags_has_rollback: false,
+            hags_recommendation: "HAGS OFF".to_string(),
+            gpu_name: Some("NVIDIA GeForce RTX 3090".to_string()),
+            gpu_idle_power_w: Some(25.0),
+            gpu_power_limit_w: Some(350.0),
+            gpu_core_clock_mhz: Some(210),
+            gpu_mem_clock_mhz: Some(405),
+            gpu_temp_c: Some(40.0),
+            gpu_util_percent: Some(2),
+            multimonitor_idle_power_warning: false,
+            afterburner_detected: true,
+            afterburner_power_polling_warning: false,
+            undervolt_guidance: None,
+            sync_guidance: "Sync".to_string(),
+        };
+        let utility_guards = UtilityGuardAudit {
+            file_extensions_visible: true,
+            ini_mode_has_rollback: true,
+            clipboard_service_ok: true,
+            game_pass_services_ok: true,
+        };
+        let bios_ram = BiosAndRamLab {
+            motherboard_vendor: "ASUS".to_string(),
+            motherboard_model: "B650".to_string(),
+            bios_version: "3057".to_string(),
+            bios_date: "2025-10-01".to_string(),
+            zen_timings_path: None,
+            saved_zen_analysis: None,
+            bios_checklist: vec![],
+        };
+
+        let ctx = RoadmapContext {
+            profile: &profile,
+            restore_point_count: 0,
+            wpbt: &wpbt,
+            stability: &stability,
+            msi_devices: &msi_devices,
+            storage: &storage,
+            streaming_gpu: &streaming_gpu,
+            utility_guards: &utility_guards,
+            bios_ram: &bios_ram,
+            usb_suspend_off: true,
+            pcie_aspm_off: true,
+            mouse_accel_off: true,
+            ads_widgets_off: true,
+            has_benchmark_run: true,
+        };
+        let (score, steps) = build_roadmap_0_to_100(&ctx);
+        assert_eq!(steps.len(), 10);
+        assert_eq!(score, 70);
+        assert_eq!(steps.iter().find(|s| s.id == "step_restore_point").unwrap().status, "attention");
+        assert_eq!(steps.iter().find(|s| s.id == "step_pcie_msi").unwrap().status, "attention");
+        assert_eq!(steps.iter().find(|s| s.id == "step_mixed_storage").unwrap().status, "attention");
     }
 }

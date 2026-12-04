@@ -1155,6 +1155,24 @@ pub fn launch_zentimings() -> Result<String, String> {
     prolab::launch_or_open_zentimings()
 }
 
+#[tauri::command]
+pub async fn toggle_prolab_pci_msi(
+    pnp_instance_id: String,
+    device_name: String,
+    enable: bool,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let msg = tokio::task::spawn_blocking(move || {
+        prolab::toggle_pci_msi_mode(&pnp_instance_id, &device_name, enable)
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))??;
+    if let Ok(mut guard) = state.cached_audit.lock() {
+        *guard = None;
+    }
+    Ok(msg)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -34,8 +34,8 @@ use commands::{
     save_app_settings, scan_cleaner, scan_crash_doctor, scan_debloat, scan_installed_drivers,
     scan_pro_lab, scan_space_radar, set_anti_reinstall_policy, set_ethernet_eee_tweak,
     set_network_throttling_tweak, terminate_user_process, toggle_prolab_hags,
-    toggle_prolab_hdd_spindown, toggle_prolab_ini_mode, toggle_prolab_wpbt_block,
-    toggle_startup_item, AppState,
+    toggle_prolab_hdd_spindown, toggle_prolab_ini_mode, toggle_prolab_pci_msi,
+    toggle_prolab_wpbt_block, toggle_startup_item, AppState,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -367,6 +367,7 @@ pub fn run() {
             analyze_zentimings,
             clear_zentimings_analysis,
             launch_zentimings,
+            toggle_prolab_pci_msi,
         ])
         .run(tauri::generate_context!())
         .expect("error while running TunigPulse application");
@@ -654,8 +655,10 @@ mod smoke_tests {
         let is_admin = is_running_as_admin();
         let report = crate::prolab::scan_pro_lab(&profile, is_admin);
         println!(
-            "PROLAB -> admin={} wpbt_off={} oem_injectors={} whea7d={} msi_devs={} disks={}/{}/{} trim={:?} usb={} clip_ok={} gp_ok={}",
+            "PROLAB -> admin={} roadmap={}% ({} steps) wpbt_off={} oem_injectors={} whea7d={} msi_devs={} disks={}/{}/{} trim={:?} usb={} clip_ok={} gp_ok={}",
             report.is_admin,
+            report.roadmap_score_percent,
+            report.roadmap_steps.len(),
             report.wpbt.disable_wpbt_execution,
             report.wpbt.detected_oem_injectors.len(),
             report.stability.whea_error_count,
@@ -670,5 +673,6 @@ mod smoke_tests {
         );
         assert!(!report.scanned_at.is_empty());
         assert!(!report.bios_ram.bios_checklist.is_empty());
+        assert_eq!(report.roadmap_steps.len(), 10);
     }
 }

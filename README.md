@@ -1,11 +1,17 @@
-# TunigPulse v2.0.0
+# TunigPulse v2.0.1
 
 Hecho por **Patoma89** — Centro de diagnóstico, monitoreo térmico y optimización **Hardware-Aware** para Windows, construido con **Tauri v2 (Rust)** + **React + TypeScript + Tailwind CSS v4**.
 
 * **Web oficial (GitHub Pages):** https://patoma89.github.io/tunigpulse/
-* **Descargar v2.0.0:** [Releases (`TunigPulse_2.0.0_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
+* **Descargar v2.0.1:** [Releases (`TunigPulse_2.0.1_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
 
 ---
+
+## Novedades v2.0.1 (Plan 0 a 100 Guiado + Switch Modo MSI PCIe + Fix ZenTimings)
+
+* **Nueva sub-pestaña `Plan 0 a 100` en Laboratorio Pro & BIOS:** Audita en vivo las 6 fases completas (Punto de Restauración, Radar WHEA/nvlddmkm, BIOS/ReBAR/WPBT, Energía CPPC2/ASPM/USB, Gaming Flags + Game Pass + `cbdhsvc`, Debloater, Modo MSI PCIe, GPU/Streaming Lab, Almacenamiento Mixto y Red/ZenTimings/Benchmark) con barra de progreso y accesos directos a cada ajuste.
+* **Switch 1-clic reversible para Modo MSI PCIe:** Permite activar/revertir `MSISupported` por dispositivo PCIe (GPU, NVMe, Red) con validación estricta de instancia `PCI\...` y rollback en `journal.json`.
+* **Fix enlace oficial de ZenTimings:** Habilita `https://zentimings.com/` y `https://github.com/irusanov/ZenTimings` en la lista blanca de enlaces externos.
 
 ## Novedades v2.0.0 (Laboratorio Pro, Auditoría Forense & BIOS / ZenTimings)
 

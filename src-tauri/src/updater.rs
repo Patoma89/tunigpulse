@@ -283,6 +283,8 @@ pub fn is_allowed_external_url(url: &str) -> bool {
         "https://www.amd.com/",
         "https://www.intel.com/",
         "https://www.realtek.com/",
+        "https://zentimings.com/",
+        "https://github.com/irusanov/ZenTimings",
     ];
     ALLOWED_PREFIXES.iter().any(|prefix| trimmed.starts_with(prefix))
 }
@@ -330,6 +332,8 @@ mod tests {
         assert!(is_allowed_external_url("https://www.amd.com/en/support/download/drivers.html"));
         assert!(is_allowed_external_url("https://www.intel.com/content/www/us/en/download-center/home.html"));
         assert!(is_allowed_external_url("https://www.realtek.com/Download/List?cate_id=584"));
+        assert!(is_allowed_external_url("https://zentimings.com/"));
+        assert!(is_allowed_external_url("https://github.com/irusanov/ZenTimings/releases"));
         assert!(!is_allowed_external_url("https://untrusted.example.com/driver.exe"));
         assert!(!is_allowed_external_url("http://www.nvidia.com/"));
     }

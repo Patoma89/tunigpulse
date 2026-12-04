@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   Cpu,
   ExternalLink,
@@ -10,6 +11,7 @@ import {
   Gamepad2,
   HardDrive,
   Info,
+  ListChecks,
   Loader2,
   MemoryStick,
   MonitorPlay,
@@ -31,9 +33,11 @@ import {
   toggleProlabHags,
   toggleProlabHddSpindown,
   toggleProlabIniMode,
+  toggleProlabPciMsi,
   toggleProlabWpbtBlock,
 } from "../lib/tauri";
 import type {
+  NavTabId,
   ProLabScanReport,
   SystemProfile,
   ZenTimingsAnalysis,
@@ -43,9 +47,10 @@ interface ProLabViewProps {
   profile: SystemProfile | null;
   isAdmin: boolean;
   onAfterChange?: () => void;
+  onNavigateTab?: (tab: NavTabId) => void;
 }
 
-type ProSubTab = "forensics" | "gpu_stream" | "zentimings_bios";
+type ProSubTab = "roadmap" | "forensics" | "gpu_stream" | "zentimings_bios";
 
 interface ZenFormState {
   mclk: string;
@@ -96,8 +101,13 @@ function severityBadge(severity: string) {
   }
 }
 
-export function ProLabView({ profile, isAdmin, onAfterChange }: ProLabViewProps) {
-  const [subTab, setSubTab] = useState<ProSubTab>("forensics");
+export function ProLabView({
+  profile,
+  isAdmin,
+  onAfterChange,
+  onNavigateTab,
+}: ProLabViewProps) {
+  const [subTab, setSubTab] = useState<ProSubTab>("roadmap");
   const [report, setReport] = useState<ProLabScanReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -206,6 +216,16 @@ export function ProLabView({ profile, isAdmin, onAfterChange }: ProLabViewProps)
     }
   };
 
+  const handleRoadmapNavigate = (targetTab: string | null) => {
+    if (!targetTab) return;
+    if (targetTab.startsWith("prolab:")) {
+      const sub = targetTab.slice("prolab:".length) as ProSubTab;
+      setSubTab(sub);
+      return;
+    }
+    onNavigateTab?.(targetTab as NavTabId);
+  };
+
   const isLaptop = profile?.os.chassis === "laptop";
 
   return (
@@ -281,6 +301,22 @@ export function ProLabView({ profile, isAdmin, onAfterChange }: ProLabViewProps)
       {/* Sub-Tabs */}
       <div className="flex flex-wrap gap-2">
         <button
+          onClick={() => setSubTab("roadmap")}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer flex items-center gap-2 ${
+            subTab === "roadmap"
+              ? "bg-cyan-500/20 text-cyan-200 border-cyan-500/40"
+              : "bg-white/[0.03] text-zinc-400 hover:text-zinc-200 border-white/8"
+          }`}
+        >
+          <ListChecks className="w-3.5 h-3.5" />
+          Plan 0 a 100
+          {report && (
+            <span className="px-1.5 py-0.5 rounded-md bg-cyan-500/20 text-cyan-200 text-[10px] font-bold">
+              {report.roadmapScorePercent}%
+            </span>
+          )}
+        </button>
+        <button
           onClick={() => setSubTab("forensics")}
           className={`px-4 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer flex items-center gap-2 ${
             subTab === "forensics"
@@ -340,6 +376,84 @@ export function ProLabView({ profile, isAdmin, onAfterChange }: ProLabViewProps)
       ) : (
         report && (
           <>
+            {/* SUB-TAB 0: PLAN 0 A 100 */}
+            {subTab === "roadmap" && (
+              <div className="space-y-4">
+                <section className="glass-panel rounded-2xl p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                        <ListChecks className="w-4 h-4 text-cyan-400" />
+                        Hoja de Ruta Guiada: Optimización de 0 a 100
+                      </h4>
+                      <p className="text-xs text-zinc-400 mt-1">
+                        Checklist en vivo que audita tu PC desde respaldo y estabilidad hasta BIOS, PCIe MSI, GPU/Streaming y almacenamiento mixto, con acceso directo a cada ajuste.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3 text-xs">
+                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
+                        Listos: {report.roadmapSteps.filter((s) => s.status === "done").length}/{report.roadmapSteps.length}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold">
+                        Pendientes: {report.roadmapSteps.filter((s) => s.status === "attention").length}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-500"
+                      style={{ width: `${report.roadmapScorePercent}%` }}
+                    />
+                  </div>
+                </section>
+
+                <div className="space-y-2.5">
+                  {report.roadmapSteps.map((step) => {
+                    const statusStyle =
+                      step.status === "done"
+                        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                        : step.status === "attention"
+                        ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                        : "bg-sky-500/15 text-sky-300 border-sky-500/30";
+                    const statusLabel =
+                      step.status === "done"
+                        ? "Listo"
+                        : step.status === "attention"
+                        ? "Pendiente"
+                        : "Opcional";
+                    return (
+                      <div
+                        key={step.id}
+                        className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-white/5 text-cyan-300 border border-white/10">
+                              {step.phase}
+                            </span>
+                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${statusStyle}`}>
+                              {statusLabel}
+                            </span>
+                            <h5 className="text-xs font-bold text-white">{step.title}</h5>
+                          </div>
+                          <p className="text-xs text-zinc-400">{step.detail}</p>
+                        </div>
+                        {step.targetTab && step.actionLabel && (
+                          <button
+                            onClick={() => handleRoadmapNavigate(step.targetTab)}
+                            className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 text-xs font-semibold border border-cyan-500/30 flex items-center gap-1.5 cursor-pointer shrink-0"
+                          >
+                            {step.actionLabel}
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* SUB-TAB 1: AUDITORÍA FORENSE */}
             {subTab === "forensics" && (
               <div className="space-y-4">
@@ -554,36 +668,69 @@ export function ProLabView({ profile, isAdmin, onAfterChange }: ProLabViewProps)
                           No se detectaron dispositivos PCIe enumerados.
                         </p>
                       ) : (
-                        report.msiDevices.map((dev) => (
-                          <div
-                            key={dev.pnpInstanceId}
-                            className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.03] border border-white/6 px-3 py-2 text-xs"
-                          >
-                            <div className="min-w-0">
-                              <span className="text-white font-medium block truncate">
-                                {dev.deviceName}
-                              </span>
-                              <span className="text-[10px] text-zinc-500 font-mono block truncate">
-                                {dev.category} · {dev.pnpInstanceId}
-                              </span>
-                            </div>
-                            <span
-                              className={`px-2 py-0.5 rounded-md text-[11px] font-semibold shrink-0 ${
-                                dev.msiSupported
-                                  ? "bg-emerald-500/15 text-emerald-300"
-                                  : dev.msiSupported === false
-                                  ? "bg-amber-500/15 text-amber-300"
-                                  : "bg-white/5 text-zinc-400"
-                              }`}
+                        report.msiDevices.map((dev) => {
+                          const busyKey = `msi_${dev.pnpInstanceId}`;
+                          const isEnabled = dev.msiSupported === true;
+                          return (
+                            <div
+                              key={dev.pnpInstanceId}
+                              className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.03] border border-white/6 px-3 py-2 text-xs"
                             >
-                              {dev.msiSupported
-                                ? "MSI ON"
-                                : dev.msiSupported === false
-                                ? "Line-IRQ (OFF)"
-                                : "N/D"}
-                            </span>
-                          </div>
-                        ))
+                              <div className="min-w-0">
+                                <span className="text-white font-medium block truncate">
+                                  {dev.deviceName}
+                                </span>
+                                <span className="text-[10px] text-zinc-500 font-mono block truncate">
+                                  {dev.category} · {dev.pnpInstanceId}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                                    isEnabled
+                                      ? "bg-emerald-500/15 text-emerald-300"
+                                      : dev.msiSupported === false
+                                      ? "bg-amber-500/15 text-amber-300"
+                                      : "bg-white/5 text-zinc-400"
+                                  }`}
+                                >
+                                  {isEnabled
+                                    ? "MSI ON"
+                                    : dev.msiSupported === false
+                                    ? "Line-IRQ (OFF)"
+                                    : "N/D"}
+                                </span>
+                                <button
+                                  disabled={busyAction !== null || !isAdmin}
+                                  title={!isAdmin ? "Requiere ejecutar como Administrador" : undefined}
+                                  onClick={() =>
+                                    void runAction(busyKey, () =>
+                                      toggleProlabPciMsi(
+                                        dev.pnpInstanceId,
+                                        dev.deviceName,
+                                        !isEnabled
+                                      )
+                                    )
+                                  }
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer disabled:opacity-45 flex items-center gap-1 ${
+                                    isEnabled
+                                      ? "bg-white/5 hover:bg-white/10 text-zinc-300 border-white/10"
+                                      : "bg-cyan-500 hover:bg-cyan-400 text-slate-950 border-cyan-400"
+                                  }`}
+                                >
+                                  {dev.hasRollback && <RotateCcw className="w-3 h-3" />}
+                                  {busyAction === busyKey
+                                    ? "..."
+                                    : isEnabled
+                                    ? dev.hasRollback
+                                      ? "Revertir"
+                                      : "Pasar a OFF"
+                                    : "Activar MSI"}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
                       )}
                     </div>
                   </section>

@@ -724,6 +724,7 @@ export interface MsiDeviceItem {
   pnpInstanceId: string;
   msiSupported: boolean | null;
   recommended: boolean;
+  hasRollback: boolean;
 }
 
 export interface MixedStorageAudit {
@@ -815,9 +816,21 @@ export interface BiosAndRamLab {
   biosChecklist: BiosChecklistItem[];
 }
 
+export interface RoadmapStep {
+  phase: string;
+  id: string;
+  title: string;
+  status: "done" | "attention" | "optional" | string;
+  detail: string;
+  targetTab: string | null;
+  actionLabel: string | null;
+}
+
 export interface ProLabScanReport {
   scannedAt: string;
   isAdmin: boolean;
+  roadmapScorePercent: number;
+  roadmapSteps: RoadmapStep[];
   wpbt: WpbtAudit;
   stability: StabilityEventRadar;
   msiDevices: MsiDeviceItem[];

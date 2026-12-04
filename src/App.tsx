@@ -339,6 +339,7 @@ export function App() {
             profile={audit?.profile ?? null}
             isAdmin={audit?.isAdmin ?? false}
             onAfterChange={() => void loadAudit(true)}
+            onNavigateTab={setActiveTab}
           />
         )}
 

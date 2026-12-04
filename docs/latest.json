@@ -1,9 +1,9 @@
 {
-  "version": "2.0.0",
+  "version": "2.0.1",
   "publishedAt": "2026-12-04",
-  "releaseUrl": "https://github.com/Patoma89/tunigpulse/releases/tag/v2.0.0",
-  "installerUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v2.0.0/TunigPulse_2.0.0_x64-setup.exe",
-  "portableUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v2.0.0/tunigpulse-portable-v2.0.0.exe",
-  "expectedSha256": "a40bc1c1147a900afef089e66b99208ee71af695d5b56aad7b7d7ba45b152f91",
-  "releaseNotes": "TunigPulse v2.0.0: nueva pestana Laboratorio Pro & BIOS con bloqueo WPBT OEM sin BIOS, radar WHEA/nvlddmkm 7 dias, auditoria PCIe MSI y USB, control spin-down HDD y TRIM, GPU & Streaming Lab (Meld Studio/OBS, HAGS, multimonitor, Afterburner), evaluador ZenTimings cero-drivers (1:1, VSOC, tREFI, MCR+PowerDown) y blindaje ampliado para Game Pass, Bloc de notas (.ini), Calculadora y Recortes."
+  "releaseUrl": "https://github.com/Patoma89/tunigpulse/releases/tag/v2.0.1",
+  "installerUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v2.0.1/TunigPulse_2.0.1_x64-setup.exe",
+  "portableUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v2.0.1/tunigpulse-portable-v2.0.1.exe",
+  "expectedSha256": "d62f8b4ab72e48ef5970b91d1127d9c1aed3e9f2eaff483f0bdb44d0d774ff37",
+  "releaseNotes": "TunigPulse v2.0.1: nueva sub-pestana Plan 0 a 100 guiado en Laboratorio Pro & BIOS con barra de progreso y accesos directos a las 6 fases, switch 1-clic reversible para Modo MSI PCIe (GPU/NVMe/Red) y fix del enlace oficial de descarga de ZenTimings."
 }
