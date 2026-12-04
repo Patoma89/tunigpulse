@@ -290,12 +290,41 @@ pub fn is_allowed_external_url(url: &str) -> bool {
 }
 
 pub fn open_external_url(url: &str) -> Result<(), String> {
+    use std::ffi::c_void;
+    use std::iter::once;
+
     let trimmed = url.trim();
     if !is_allowed_external_url(trimmed) {
         return Err("Solo se permite abrir enlaces oficiales de TunigPulse o fabricantes de hardware verificados.".to_string());
     }
-    let escaped = trimmed.replace('\'', "''");
-    run_powershell(&format!("Start-Process '{}'", escaped))?;
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut c_void,
+            lp_operation: *const u16,
+            lp_file: *const u16,
+            lp_parameters: *const u16,
+            lp_directory: *const u16,
+            n_show_cmd: i32,
+        ) -> isize;
+    }
+
+    let op: Vec<u16> = "open".encode_utf16().chain(once(0)).collect();
+    let target: Vec<u16> = trimmed.encode_utf16().chain(once(0)).collect();
+    let rc = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            op.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1, // SW_SHOWNORMAL
+        )
+    };
+    if rc <= 32 {
+        return Err(format!("No se pudo abrir el navegador (ShellExecuteW={}).", rc));
+    }
     Ok(())
 }
 

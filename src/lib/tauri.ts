@@ -331,8 +331,8 @@ export async function terminateUserProcess(pid: number, name: string): Promise<s
   return invoke<string>("terminate_user_process", { pid, name });
 }
 
-export async function scanProLab(): Promise<ProLabScanReport> {
-  return invoke<ProLabScanReport>("scan_pro_lab");
+export async function scanProLab(forceRefresh = false): Promise<ProLabScanReport> {
+  return invoke<ProLabScanReport>("scan_pro_lab", { forceRefresh });
 }
 
 export async function toggleProlabWpbtBlock(enable: boolean): Promise<string> {

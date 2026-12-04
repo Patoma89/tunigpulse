@@ -117,10 +117,10 @@ export function ProLabView({
   const [zenRawText, setZenRawText] = useState("");
   const [zenResult, setZenResult] = useState<ZenTimingsAnalysis | null>(null);
 
-  const loadReport = useCallback(async () => {
+  const loadReport = useCallback(async (forceRefresh = false) => {
     setLoading(true);
     try {
-      const res = await scanProLab();
+      const res = await scanProLab(forceRefresh);
       setReport(res);
       setZenResult(res.biosRam.savedZenAnalysis);
     } catch (err) {
@@ -131,7 +131,7 @@ export function ProLabView({
   }, []);
 
   useEffect(() => {
-    void loadReport();
+    void loadReport(false);
   }, [loadReport]);
 
   const runAction = async (
@@ -145,8 +145,22 @@ export function ProLabView({
     try {
       const msg = await fn();
       setFeedback({ ok: true, msg });
-      await loadReport();
+      await loadReport(true);
       if (refreshAudit) onAfterChange?.();
+    } catch (err) {
+      setFeedback({ ok: false, msg: String(err) });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleLaunchZentimings = async () => {
+    if (busyAction) return;
+    setBusyAction("launch_zen");
+    setFeedback(null);
+    try {
+      const msg = await launchZentimings();
+      setFeedback({ ok: true, msg });
     } catch (err) {
       setFeedback({ ok: false, msg: String(err) });
     } finally {
@@ -290,7 +304,7 @@ export function ProLabView({
 
         <button
           disabled={loading}
-          onClick={() => void loadReport()}
+          onClick={() => void loadReport(true)}
           className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-50 text-zinc-200 text-xs font-semibold border border-white/10 flex items-center gap-2 cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${loading ? "animate-spin" : ""}`} />
@@ -1012,9 +1026,7 @@ export function ProLabView({
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         disabled={busyAction !== null}
-                        onClick={() =>
-                          void runAction("launch_zen", launchZentimings, false)
-                        }
+                        onClick={() => void handleLaunchZentimings()}
                         className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-cyan-200 border border-cyan-500/30 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />

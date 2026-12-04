@@ -1,9 +1,9 @@
 {
-  "version": "2.0.1",
+  "version": "2.0.2",
   "publishedAt": "2026-12-04",
-  "releaseUrl": "https://github.com/Patoma89/tunigpulse/releases/tag/v2.0.1",
-  "installerUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v2.0.1/TunigPulse_2.0.1_x64-setup.exe",
-  "portableUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v2.0.1/tunigpulse-portable-v2.0.1.exe",
-  "expectedSha256": "d62f8b4ab72e48ef5970b91d1127d9c1aed3e9f2eaff483f0bdb44d0d774ff37",
-  "releaseNotes": "TunigPulse v2.0.1: nueva sub-pestana Plan 0 a 100 guiado en Laboratorio Pro & BIOS con barra de progreso y accesos directos a las 6 fases, switch 1-clic reversible para Modo MSI PCIe (GPU/NVMe/Red) y fix del enlace oficial de descarga de ZenTimings."
+  "releaseUrl": "https://github.com/Patoma89/tunigpulse/releases/tag/v2.0.2",
+  "installerUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v2.0.2/TunigPulse_2.0.2_x64-setup.exe",
+  "portableUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v2.0.2/tunigpulse-portable-v2.0.2.exe",
+  "expectedSha256": "f374d04632a70c5b2ff7441fcc6a2516b204527d934e1c5fdf0dbe5ca5e1de59",
+  "releaseNotes": "Hotfix v2.0.2: corrige el bloqueo infinito en pestanas tras abrir enlaces externos (cambia Start-Process en PowerShell por ShellExecuteW nativo asincrono + corte de timeout seguro antes de unir pipes) y agrega cache instantanea en Laboratorio Pro & BIOS."
 }

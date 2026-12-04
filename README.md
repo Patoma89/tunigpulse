@@ -1,11 +1,16 @@
-# TunigPulse v2.0.1
+# TunigPulse v2.0.2
 
 Hecho por **Patoma89** — Centro de diagnóstico, monitoreo térmico y optimización **Hardware-Aware** para Windows, construido con **Tauri v2 (Rust)** + **React + TypeScript + Tailwind CSS v4**.
 
 * **Web oficial (GitHub Pages):** https://patoma89.github.io/tunigpulse/
-* **Descargar v2.0.1:** [Releases (`TunigPulse_2.0.1_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
+* **Descargar v2.0.2:** [Releases (`TunigPulse_2.0.2_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
 
 ---
+
+## Novedades v2.0.2 (Fix Crítico de Bloqueo al Abrir Enlaces + Caché Instantánea en Laboratorio Pro)
+
+* **Fix de bloqueo infinito en pestañas al abrir enlaces externos:** Se reemplazó la apertura vía `PowerShell Start-Process` (que heredaba handles de pipes stdout/stderr al navegador y congelaba el hilo principal de IPC) por `ShellExecuteW` nativo de Win32 ejecutado de forma asíncrona, junto con corte inmediato en `run_powershell_with_timeout` antes de esperar `join` de pipes.
+* **Caché instantánea en `Laboratorio Pro & BIOS`:** Cambiar entre pestañas ya no re-escanea desde cero cada vez (`cached_prolab` con invalidación automática al aplicar tweaks o usar **"Re-escanear Lab"**), y **Abrir / Descargar ZenTimings** ya no dispara un re-escaneo innecesario.
 
 ## Novedades v2.0.1 (Plan 0 a 100 Guiado + Switch Modo MSI PCIe + Fix ZenTimings)
 

@@ -39,6 +39,7 @@ pub struct AppState {
     pub networks: Mutex<Networks>,
     pub last_net_sample: Mutex<Instant>,
     pub cached_audit: Mutex<Option<SystemAuditResponse>>,
+    pub cached_prolab: Mutex<Option<ProLabScanReport>>,
     pub last_gpu_poll: Mutex<(Instant, Option<(i32, u32)>)>,
     pub recovered_boost_notice: Mutex<Option<String>>,
     pub last_wmi_thermal_poll: Mutex<(Instant, Option<ThermalSnapshot>)>,
@@ -57,6 +58,7 @@ impl AppState {
             networks: Mutex::new(networks),
             last_net_sample: Mutex::new(Instant::now()),
             cached_audit: Mutex::new(None),
+            cached_prolab: Mutex::new(None),
             last_gpu_poll: Mutex::new((
                 Instant::now() - Duration::from_secs(30),
                 None,
@@ -114,6 +116,11 @@ pub async fn get_system_audit(
 
     if let Ok(mut guard) = state.cached_audit.lock() {
         *guard = Some(response.clone());
+    }
+    if force_refresh {
+        if let Ok(mut guard) = state.cached_prolab.lock() {
+            *guard = None;
+        }
     }
 
     Ok(response)
@@ -617,6 +624,9 @@ pub async fn apply_tweak(
     if let Ok(mut guard) = state.cached_audit.lock() {
         *guard = None;
     }
+    if let Ok(mut guard) = state.cached_prolab.lock() {
+        *guard = None;
+    }
     Ok(res)
 }
 
@@ -709,6 +719,9 @@ pub async fn revert_rollback_entry(
     if let Ok(mut guard) = state.cached_audit.lock() {
         *guard = None;
     }
+    if let Ok(mut guard) = state.cached_prolab.lock() {
+        *guard = None;
+    }
     Ok(msg)
 }
 
@@ -718,6 +731,9 @@ pub async fn revert_all_rollbacks(state: State<'_, AppState>) -> Result<usize, S
         .await
         .map_err(|e| format!("Task join error: {}", e))??;
     if let Ok(mut guard) = state.cached_audit.lock() {
+        *guard = None;
+    }
+    if let Ok(mut guard) = state.cached_prolab.lock() {
         *guard = None;
     }
     Ok(count)
@@ -958,8 +974,10 @@ pub async fn download_and_launch_update(
 }
 
 #[tauri::command]
-pub fn open_external_url(url: String) -> Result<(), String> {
-    updater::open_external_url(&url)
+pub async fn open_external_url(url: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || updater::open_external_url(&url))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
@@ -1065,14 +1083,40 @@ pub async fn terminate_user_process(pid: u32, name: String) -> Result<String, St
         .map_err(|e| format!("Task join error: {}", e))?
 }
 
+fn invalidate_pro_caches(state: &State<'_, AppState>) {
+    if let Ok(mut guard) = state.cached_audit.lock() {
+        *guard = None;
+    }
+    if let Ok(mut guard) = state.cached_prolab.lock() {
+        *guard = None;
+    }
+}
+
 #[tauri::command]
-pub async fn scan_pro_lab(state: State<'_, AppState>) -> Result<ProLabScanReport, String> {
+pub async fn scan_pro_lab(
+    force_refresh: Option<bool>,
+    state: State<'_, AppState>,
+) -> Result<ProLabScanReport, String> {
+    let refresh = force_refresh.unwrap_or(false);
+    if !refresh {
+        if let Ok(guard) = state.cached_prolab.lock() {
+            if let Some(cached) = guard.as_ref() {
+                return Ok(cached.clone());
+            }
+        }
+    }
+
     let audit = get_system_audit(false, state.clone()).await?;
     let profile = audit.profile;
     let is_admin = state.is_admin;
-    tokio::task::spawn_blocking(move || prolab::scan_pro_lab(&profile, is_admin))
+    let report = tokio::task::spawn_blocking(move || prolab::scan_pro_lab(&profile, is_admin))
         .await
-        .map_err(|e| format!("Task join error: {}", e))
+        .map_err(|e| format!("Task join error: {}", e))?;
+
+    if let Ok(mut guard) = state.cached_prolab.lock() {
+        *guard = Some(report.clone());
+    }
+    Ok(report)
 }
 
 #[tauri::command]
@@ -1083,9 +1127,7 @@ pub async fn toggle_prolab_wpbt_block(
     let msg = tokio::task::spawn_blocking(move || prolab::toggle_wpbt_block(enable))
         .await
         .map_err(|e| format!("Task join error: {}", e))??;
-    if let Ok(mut guard) = state.cached_audit.lock() {
-        *guard = None;
-    }
+    invalidate_pro_caches(&state);
     Ok(msg)
 }
 
@@ -1099,9 +1141,7 @@ pub async fn toggle_prolab_hdd_spindown(
     let msg = tokio::task::spawn_blocking(move || prolab::toggle_hdd_spindown(&profile, enable))
         .await
         .map_err(|e| format!("Task join error: {}", e))??;
-    if let Ok(mut guard) = state.cached_audit.lock() {
-        *guard = None;
-    }
+    invalidate_pro_caches(&state);
     Ok(msg)
 }
 
@@ -1113,9 +1153,7 @@ pub async fn toggle_prolab_hags(
     let msg = tokio::task::spawn_blocking(move || prolab::toggle_hags(enable))
         .await
         .map_err(|e| format!("Task join error: {}", e))??;
-    if let Ok(mut guard) = state.cached_audit.lock() {
-        *guard = None;
-    }
+    invalidate_pro_caches(&state);
     Ok(msg)
 }
 
@@ -1127,9 +1165,7 @@ pub async fn toggle_prolab_ini_mode(
     let msg = tokio::task::spawn_blocking(move || prolab::toggle_ini_editor_mode(enable))
         .await
         .map_err(|e| format!("Task join error: {}", e))??;
-    if let Ok(mut guard) = state.cached_audit.lock() {
-        *guard = None;
-    }
+    invalidate_pro_caches(&state);
     Ok(msg)
 }
 
@@ -1138,21 +1174,33 @@ pub async fn analyze_zentimings(
     raw_text: String,
     state: State<'_, AppState>,
 ) -> Result<ZenTimingsAnalysis, String> {
-    let audit = get_system_audit(false, state).await?;
+    let audit = get_system_audit(false, state.clone()).await?;
     let profile = audit.profile;
-    tokio::task::spawn_blocking(move || prolab::parse_and_evaluate_zentimings(&raw_text, &profile))
+    let res = tokio::task::spawn_blocking(move || {
+        prolab::parse_and_evaluate_zentimings(&raw_text, &profile)
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))??;
+    if let Ok(mut guard) = state.cached_prolab.lock() {
+        *guard = None;
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub fn clear_zentimings_analysis(state: State<'_, AppState>) -> Result<(), String> {
+    let res = prolab::clear_saved_zentimings();
+    if let Ok(mut guard) = state.cached_prolab.lock() {
+        *guard = None;
+    }
+    res
+}
+
+#[tauri::command]
+pub async fn launch_zentimings() -> Result<String, String> {
+    tokio::task::spawn_blocking(prolab::launch_or_open_zentimings)
         .await
         .map_err(|e| format!("Task join error: {}", e))?
-}
-
-#[tauri::command]
-pub fn clear_zentimings_analysis() -> Result<(), String> {
-    prolab::clear_saved_zentimings()
-}
-
-#[tauri::command]
-pub fn launch_zentimings() -> Result<String, String> {
-    prolab::launch_or_open_zentimings()
 }
 
 #[tauri::command]
@@ -1167,9 +1215,7 @@ pub async fn toggle_prolab_pci_msi(
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))??;
-    if let Ok(mut guard) = state.cached_audit.lock() {
-        *guard = None;
-    }
+    invalidate_pro_caches(&state);
     Ok(msg)
 }
 

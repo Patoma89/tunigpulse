@@ -756,7 +756,7 @@ $gsSvc = Get-Service -Name 'GamingServices' -ErrorAction SilentlyContinue
 $xblSvc = Get-Service -Name 'XblAuthManager' -ErrorAction SilentlyContinue
 $gpOk = ($null -eq $gsSvc -or $gsSvc.StartType -ne 'Disabled') -and ($null -eq $xblSvc -or $xblSvc.StartType -ne 'Disabled')
 
-$rpCount = try { @(Get-ComputerRestorePoint -ErrorAction Stop).Count } catch { 0 }
+$rpCount = try { @(Get-CimInstance -Namespace root\default -ClassName SystemRestore -ErrorAction Stop).Count } catch { 0 }
 
 [PSCustomObject]@{
   oemInjectors = @($oemList)

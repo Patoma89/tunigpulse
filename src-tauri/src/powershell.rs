@@ -66,19 +66,19 @@ pub fn run_powershell_with_timeout(script: &str, timeout: Duration) -> Result<St
         }
     };
 
-    let stdout_bytes = stdout_handle
-        .and_then(|h| h.join().ok())
-        .unwrap_or_default();
-    let stderr_bytes = stderr_handle
-        .and_then(|h| h.join().ok())
-        .unwrap_or_default();
-
     let Some(exit_status) = status else {
         return Err(format!(
             "PowerShell superó el tiempo límite ({}s).",
             timeout.as_secs().max(1)
         ));
     };
+
+    let stdout_bytes = stdout_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    let stderr_bytes = stderr_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
 
     let stdout = String::from_utf8_lossy(&stdout_bytes).trim().to_string();
     let stderr = String::from_utf8_lossy(&stderr_bytes).trim().to_string();

@@ -1,6 +1,6 @@
 [package]
 name = "tunigpulse"
-version = "2.0.1"
+version = "2.0.2"
 description = "TunigPulse - Hardware-Aware PC Diagnostics and Optimization"
 authors = ["TunigPulse"]
 edition = "2021"
