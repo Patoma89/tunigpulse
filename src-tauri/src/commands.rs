@@ -18,6 +18,7 @@ use crate::network::{
     self, DnsBenchmarkResult, LivePingSample, NetworkAuditState, PingTestReport,
 };
 use crate::powershell::run_powershell;
+use crate::prolab::{self, ProLabScanReport, ZenTimingsAnalysis};
 use crate::security::{self, SecurityCenterState};
 use crate::settings::{self, AppSettings};
 use crate::thermals::{self, ThermalSnapshot};
@@ -1062,6 +1063,96 @@ pub async fn terminate_user_process(pid: u32, name: String) -> Result<String, St
     tokio::task::spawn_blocking(move || gaming::terminate_user_process(pid, &name))
         .await
         .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+pub async fn scan_pro_lab(state: State<'_, AppState>) -> Result<ProLabScanReport, String> {
+    let audit = get_system_audit(false, state.clone()).await?;
+    let profile = audit.profile;
+    let is_admin = state.is_admin;
+    tokio::task::spawn_blocking(move || prolab::scan_pro_lab(&profile, is_admin))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))
+}
+
+#[tauri::command]
+pub async fn toggle_prolab_wpbt_block(
+    enable: bool,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let msg = tokio::task::spawn_blocking(move || prolab::toggle_wpbt_block(enable))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))??;
+    if let Ok(mut guard) = state.cached_audit.lock() {
+        *guard = None;
+    }
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn toggle_prolab_hdd_spindown(
+    enable: bool,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let audit = get_system_audit(false, state.clone()).await?;
+    let profile = audit.profile;
+    let msg = tokio::task::spawn_blocking(move || prolab::toggle_hdd_spindown(&profile, enable))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))??;
+    if let Ok(mut guard) = state.cached_audit.lock() {
+        *guard = None;
+    }
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn toggle_prolab_hags(
+    enable: bool,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let msg = tokio::task::spawn_blocking(move || prolab::toggle_hags(enable))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))??;
+    if let Ok(mut guard) = state.cached_audit.lock() {
+        *guard = None;
+    }
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn toggle_prolab_ini_mode(
+    enable: bool,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let msg = tokio::task::spawn_blocking(move || prolab::toggle_ini_editor_mode(enable))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))??;
+    if let Ok(mut guard) = state.cached_audit.lock() {
+        *guard = None;
+    }
+    Ok(msg)
+}
+
+#[tauri::command]
+pub async fn analyze_zentimings(
+    raw_text: String,
+    state: State<'_, AppState>,
+) -> Result<ZenTimingsAnalysis, String> {
+    let audit = get_system_audit(false, state).await?;
+    let profile = audit.profile;
+    tokio::task::spawn_blocking(move || prolab::parse_and_evaluate_zentimings(&raw_text, &profile))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+pub fn clear_zentimings_analysis() -> Result<(), String> {
+    prolab::clear_saved_zentimings()
+}
+
+#[tauri::command]
+pub fn launch_zentimings() -> Result<String, String> {
+    prolab::launch_or_open_zentimings()
 }
 
 #[cfg(test)]

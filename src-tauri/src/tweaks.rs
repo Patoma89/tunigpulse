@@ -75,7 +75,7 @@ pub fn parse_powercfg_ac_hex(output: &str) -> Option<u32> {
     }
 }
 
-fn query_powercfg_ac_value(scheme_guid: &str, subgroup: &str, setting: &str) -> Option<u32> {
+pub(crate) fn query_powercfg_ac_value(scheme_guid: &str, subgroup: &str, setting: &str) -> Option<u32> {
     let out = Command::new("powercfg")
         .args(["/q", scheme_guid, subgroup, setting])
         .creation_flags(CREATE_NO_WINDOW)

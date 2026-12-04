@@ -1,9 +1,9 @@
 {
-  "version": "1.3.5",
-  "publishedAt": "2026-12-02",
-  "releaseUrl": "https://github.com/Patoma89/tunigpulse/releases/tag/v1.3.5",
-  "installerUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v1.3.5/TunigPulse_1.3.5_x64-setup.exe",
-  "portableUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v1.3.5/tunigpulse-portable-v1.3.5.exe",
-  "expectedSha256": "68ebbd45917e83edbc861699fdba1ee025213dffc3a06132a4cf8ba1e03bc5d1",
-  "releaseNotes": "Fix v1.3.5: el ajuste Desactivar Anuncios del Menu Inicio y Widgets ahora soporta Windows 11 23H2/24H2 (politica oficial AllowNewsAndInterests ante proteccion TaskbarDa), agrega feedback inline dentro de cada tarjeta de Optimizacion y rollback seguro."
+  "version": "2.0.0",
+  "publishedAt": "2026-12-04",
+  "releaseUrl": "https://github.com/Patoma89/tunigpulse/releases/tag/v2.0.0",
+  "installerUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v2.0.0/TunigPulse_2.0.0_x64-setup.exe",
+  "portableUrl": "https://github.com/Patoma89/tunigpulse/releases/download/v2.0.0/tunigpulse-portable-v2.0.0.exe",
+  "expectedSha256": "a40bc1c1147a900afef089e66b99208ee71af695d5b56aad7b7d7ba45b152f91",
+  "releaseNotes": "TunigPulse v2.0.0: nueva pestana Laboratorio Pro & BIOS con bloqueo WPBT OEM sin BIOS, radar WHEA/nvlddmkm 7 dias, auditoria PCIe MSI y USB, control spin-down HDD y TRIM, GPU & Streaming Lab (Meld Studio/OBS, HAGS, multimonitor, Afterburner), evaluador ZenTimings cero-drivers (1:1, VSOC, tREFI, MCR+PowerDown) y blindaje ampliado para Game Pass, Bloc de notas (.ini), Calculadora y Recortes."
 }

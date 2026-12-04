@@ -419,9 +419,14 @@ pub fn is_red_list_package(pkg: &str) -> bool {
         "microsoft.webpimageextension",
         "microsoft.sechealthui",
         "microsoft.windowscalculator",
+        "microsoft.windowsnotepad",
         "microsoft.screensketch",
         "microsoft.windowsterminal",
         "microsoft.windows.photos",
+        "microsoft.gamingapp",
+        "microsoft.storepurchaseapp",
+        "microsoft.xbox.tcui",
+        "microsoft.xboxspeechtotextoverlay",
     ];
     protected.iter().any(|p| lower == *p || lower.starts_with(p))
 }

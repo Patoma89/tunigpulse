@@ -10,6 +10,7 @@ mod maintenance;
 mod models;
 mod network;
 mod powershell;
+mod prolab;
 mod security;
 mod settings;
 mod thermals;
@@ -17,21 +18,24 @@ mod tweaks;
 mod updater;
 
 use commands::{
-    activate_gaming_boost, apply_dns_provider, apply_tweak, backup_third_party_drivers,
-    check_app_update, check_windows_update_drivers, clear_benchmark_history, create_restore_point,
+    activate_gaming_boost, analyze_zentimings, apply_dns_provider, apply_tweak,
+    backup_third_party_drivers, check_app_update, check_windows_update_drivers,
+    clear_benchmark_history, clear_zentimings_analysis, create_restore_point,
     deactivate_gaming_boost, delete_benchmark_run, download_and_launch_update, flush_dns_cache,
     generate_support_report, get_admin_status, get_app_settings, get_benchmark_history,
     get_gaming_state, get_live_telemetry, get_network_audit, get_quick_radar_paths,
     get_security_center_state, get_system_audit, get_thermal_snapshot, get_tweaks, hide_to_tray,
-    install_essential_apps, list_essential_apps, list_startup_items, list_winget_upgrades,
-    move_to_recycle_bin, open_display_settings, open_external_url, open_power_settings,
-    open_windows_optional_updates, ping_single_sample, relaunch_as_admin, remove_bloat_packages,
-    reset_baseline, restart_audio_services, reveal_in_explorer, revert_all_rollbacks,
-    revert_rollback_entry, run_cleanup, run_dism_cleanup, run_dns_benchmark,
+    install_essential_apps, launch_zentimings, list_essential_apps, list_startup_items,
+    list_winget_upgrades, move_to_recycle_bin, open_display_settings, open_external_url,
+    open_power_settings, open_windows_optional_updates, ping_single_sample, relaunch_as_admin,
+    remove_bloat_packages, reset_baseline, restart_audio_services, reveal_in_explorer,
+    revert_all_rollbacks, revert_rollback_entry, run_cleanup, run_dism_cleanup, run_dns_benchmark,
     run_express_benchmark, run_ping_jitter_test, run_windows_repair, run_winget_upgrade,
     save_app_settings, scan_cleaner, scan_crash_doctor, scan_debloat, scan_installed_drivers,
-    scan_space_radar, set_anti_reinstall_policy, set_ethernet_eee_tweak,
-    set_network_throttling_tweak, terminate_user_process, toggle_startup_item, AppState,
+    scan_pro_lab, scan_space_radar, set_anti_reinstall_policy, set_ethernet_eee_tweak,
+    set_network_throttling_tweak, terminate_user_process, toggle_prolab_hags,
+    toggle_prolab_hdd_spindown, toggle_prolab_ini_mode, toggle_prolab_wpbt_block,
+    toggle_startup_item, AppState,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -355,6 +359,14 @@ pub fn run() {
             clear_benchmark_history,
             restart_audio_services,
             terminate_user_process,
+            scan_pro_lab,
+            toggle_prolab_wpbt_block,
+            toggle_prolab_hdd_spindown,
+            toggle_prolab_hags,
+            toggle_prolab_ini_mode,
+            analyze_zentimings,
+            clear_zentimings_analysis,
+            launch_zentimings,
         ])
         .run(tauri::generate_context!())
         .expect("error while running TunigPulse application");
@@ -633,5 +645,30 @@ mod smoke_tests {
             !snap.sensors.is_empty(),
             "Expected at least 1 thermal sensor on Windows host"
         );
+    }
+
+    #[test]
+    #[ignore]
+    fn live_prolab_smoke() {
+        let profile = collect_system_profile().expect("live profile should succeed");
+        let is_admin = is_running_as_admin();
+        let report = crate::prolab::scan_pro_lab(&profile, is_admin);
+        println!(
+            "PROLAB -> admin={} wpbt_off={} oem_injectors={} whea7d={} msi_devs={} disks={}/{}/{} trim={:?} usb={} clip_ok={} gp_ok={}",
+            report.is_admin,
+            report.wpbt.disable_wpbt_execution,
+            report.wpbt.detected_oem_injectors.len(),
+            report.stability.whea_error_count,
+            report.msi_devices.len(),
+            report.storage.nvme_count,
+            report.storage.sata_ssd_count,
+            report.storage.hdd_count,
+            report.storage.trim_enabled,
+            report.usb_controllers.len(),
+            report.utility_guards.clipboard_service_ok,
+            report.utility_guards.game_pass_services_ok
+        );
+        assert!(!report.scanned_at.is_empty());
+        assert!(!report.bios_ram.bios_checklist.is_empty());
     }
 }

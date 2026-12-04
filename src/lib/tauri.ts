@@ -19,6 +19,7 @@ import type {
   LiveTelemetry,
   NetworkAuditState,
   PingTestReport,
+  ProLabScanReport,
   QuickRadarPath,
   RepairCommandResult,
   SecurityCenterState,
@@ -31,6 +32,7 @@ import type {
   WindowsUpdateDriverItem,
   WingetUpgradeItem,
   WingetUpgradeResult,
+  ZenTimingsAnalysis,
 } from "../types/system";
 
 export async function fetchSystemAudit(forceRefresh = false): Promise<SystemAuditResponse> {
@@ -327,4 +329,36 @@ export async function restartAudioServices(): Promise<string> {
 
 export async function terminateUserProcess(pid: number, name: string): Promise<string> {
   return invoke<string>("terminate_user_process", { pid, name });
+}
+
+export async function scanProLab(): Promise<ProLabScanReport> {
+  return invoke<ProLabScanReport>("scan_pro_lab");
+}
+
+export async function toggleProlabWpbtBlock(enable: boolean): Promise<string> {
+  return invoke<string>("toggle_prolab_wpbt_block", { enable });
+}
+
+export async function toggleProlabHddSpindown(enable: boolean): Promise<string> {
+  return invoke<string>("toggle_prolab_hdd_spindown", { enable });
+}
+
+export async function toggleProlabHags(enable: boolean): Promise<string> {
+  return invoke<string>("toggle_prolab_hags", { enable });
+}
+
+export async function toggleProlabIniMode(enable: boolean): Promise<string> {
+  return invoke<string>("toggle_prolab_ini_mode", { enable });
+}
+
+export async function analyzeZentimings(rawText: string): Promise<ZenTimingsAnalysis> {
+  return invoke<ZenTimingsAnalysis>("analyze_zentimings", { rawText });
+}
+
+export async function clearZentimingsAnalysis(): Promise<void> {
+  return invoke<void>("clear_zentimings_analysis");
+}
+
+export async function launchZentimings(): Promise<string> {
+  return invoke<string>("launch_zentimings");
 }

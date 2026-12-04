@@ -199,6 +199,7 @@ export interface LiveTelemetry {
 export type NavTabId =
   | "dashboard"
   | "hardware"
+  | "prolab"
   | "thermals"
   | "benchmark"
   | "cleaner"
@@ -686,4 +687,143 @@ export interface BenchmarkResult {
   overallScore: number;
   tierLabel: string;
   durationSecs: number;
+}
+
+export interface OemInjectorItem {
+  name: string;
+  kind: string;
+  status: string;
+  running: boolean;
+}
+
+export interface WpbtAudit {
+  disableWpbtExecution: boolean;
+  hasRollback: boolean;
+  detectedOemInjectors: OemInjectorItem[];
+}
+
+export interface StabilityEventItem {
+  timestamp: string;
+  provider: string;
+  eventId: number;
+  level: string;
+  summary: string;
+}
+
+export interface StabilityEventRadar {
+  windowDays: number;
+  wheaErrorCount: number;
+  nvlddmkmResetCount: number;
+  gamingServicesErrorCount: number;
+  recentEvents: StabilityEventItem[];
+}
+
+export interface MsiDeviceItem {
+  deviceName: string;
+  category: string;
+  pnpInstanceId: string;
+  msiSupported: boolean | null;
+  recommended: boolean;
+}
+
+export interface MixedStorageAudit {
+  nvmeCount: number;
+  sataSsdCount: number;
+  hddCount: number;
+  hddSpindownAcSecs: number | null;
+  hddSpindownHasRollback: boolean;
+  trimEnabled: boolean | null;
+  pagefileOnHdd: boolean;
+  pagefileLocations: string[];
+}
+
+export interface StreamingGpuAudit {
+  detectedStreamingApps: string[];
+  detectedCoolerDisplays: string[];
+  hagsEnabled: boolean | null;
+  hagsHasRollback: boolean;
+  hagsRecommendation: string;
+  gpuName: string | null;
+  gpuIdlePowerW: number | null;
+  gpuPowerLimitW: number | null;
+  gpuCoreClockMhz: number | null;
+  gpuMemClockMhz: number | null;
+  gpuTempC: number | null;
+  gpuUtilPercent: number | null;
+  multimonitorIdlePowerWarning: boolean;
+  afterburnerDetected: boolean;
+  afterburnerPowerPollingWarning: boolean;
+  undervoltGuidance: string | null;
+  syncGuidance: string;
+}
+
+export interface UsbControllerItem {
+  name: string;
+  manufacturer: string;
+  status: string;
+}
+
+export interface UtilityGuardAudit {
+  fileExtensionsVisible: boolean;
+  iniModeHasRollback: boolean;
+  clipboardServiceOk: boolean;
+  gamePassServicesOk: boolean;
+}
+
+export interface BiosChecklistItem {
+  title: string;
+  targetSetting: string;
+  statusHint: string;
+  whyItMatters: string;
+}
+
+export interface ZenTimingFinding {
+  severity: "optimal" | "warning" | "critical" | "info" | string;
+  title: string;
+  detail: string;
+}
+
+export interface ZenTimingsAnalysis {
+  analyzedAt: string;
+  mclkMhz: number | null;
+  uclkMhz: number | null;
+  fclkMhz: number | null;
+  ratioMode: string;
+  tcl: number | null;
+  trcd: number | null;
+  trp: number | null;
+  tras: number | null;
+  trc: number | null;
+  trfc: number | null;
+  trefi: number | null;
+  vsocV: number | null;
+  vddV: number | null;
+  vddqV: number | null;
+  gdm: string | null;
+  powerDown: string | null;
+  mcr: string | null;
+  findings: ZenTimingFinding[];
+}
+
+export interface BiosAndRamLab {
+  motherboardVendor: string;
+  motherboardModel: string;
+  biosVersion: string;
+  biosDate: string;
+  zenTimingsPath: string | null;
+  savedZenAnalysis: ZenTimingsAnalysis | null;
+  biosChecklist: BiosChecklistItem[];
+}
+
+export interface ProLabScanReport {
+  scannedAt: string;
+  isAdmin: boolean;
+  wpbt: WpbtAudit;
+  stability: StabilityEventRadar;
+  msiDevices: MsiDeviceItem[];
+  storage: MixedStorageAudit;
+  streamingGpu: StreamingGpuAudit;
+  usbControllers: UsbControllerItem[];
+  utilityGuards: UtilityGuardAudit;
+  biosRam: BiosAndRamLab;
 }

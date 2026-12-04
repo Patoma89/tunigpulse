@@ -5,6 +5,7 @@ import {
   ArrowDownToLine,
   CircuitBoard,
   Cpu,
+  FlaskConical,
   Gamepad2,
   Gauge,
   PackageX,
@@ -40,6 +41,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: "dashboard", label: "Resumen & Diagnóstico", icon: Activity },
   { id: "hardware", label: "Mi Hardware", icon: CircuitBoard },
+  { id: "prolab", label: "Laboratorio Pro & BIOS", icon: FlaskConical },
   { id: "thermals", label: "Temperaturas", icon: Thermometer },
   { id: "benchmark", label: "Benchmark Express", icon: Gauge },
   { id: "cleaner", label: "Limpieza & Espacio", icon: Trash2 },
@@ -63,7 +65,7 @@ export function Sidebar({
   availableUpdateVersion,
 }: SidebarProps) {
   const currentSkin = getSkinById(skinId);
-  const [appVersion, setAppVersion] = useState("1.3.5");
+  const [appVersion, setAppVersion] = useState("2.0.0");
 
   useEffect(() => {
     void getVersion()

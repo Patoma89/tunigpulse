@@ -132,6 +132,12 @@ pub fn is_protected_process(exe_name: &str) -> bool {
         "discordcanary.exe",
         "obs64.exe",
         "obs32.exe",
+        "meldstudio.exe",
+        "meld.exe",
+        "trcc.exe",
+        "trcccontrol.exe",
+        "msiafterburner.exe",
+        "rtss.exe",
         "ghelper.exe",
         "vgc.exe",
         "vgtray.exe",
@@ -153,6 +159,8 @@ pub fn is_protected_process(exe_name: &str) -> bool {
         "easyanticheat",
         "voicemeeter",
         "securityhealth",
+        "thermalright",
+        "meldstudio",
     ];
     protected_prefixes.iter().any(|p| lower.starts_with(p))
 }

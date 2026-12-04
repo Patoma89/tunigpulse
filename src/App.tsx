@@ -19,6 +19,7 @@ import { GamingView } from "./components/GamingView";
 import { HardwareProView } from "./components/HardwareProView";
 import { MaintenanceView } from "./components/MaintenanceView";
 import { NetworkView } from "./components/NetworkView";
+import { ProLabView } from "./components/ProLabView";
 import { ProcessRadarCard } from "./components/ProcessRadarCard";
 import { SecurityView } from "./components/SecurityView";
 import { Sidebar } from "./components/Sidebar";
@@ -45,6 +46,7 @@ import type {
 const TAB_TITLES: Record<NavTabId, string> = {
   dashboard: "Diagnóstico y Salud del Sistema",
   hardware: "Mi Hardware (Especificaciones Pro)",
+  prolab: "Laboratorio Pro, Auditoría Forense & BIOS",
   thermals: "Temperaturas & Alertas en Vivo",
   benchmark: "Benchmark de Hardware (CPU, GPU DX12, RAM & SSD)",
   cleaner: "Limpieza Segura & Radar de Espacio",
@@ -329,6 +331,14 @@ export function App() {
           <HardwareProView
             profile={audit?.profile ?? null}
             isAdmin={audit?.isAdmin ?? false}
+          />
+        )}
+
+        {activeTab === "prolab" && (
+          <ProLabView
+            profile={audit?.profile ?? null}
+            isAdmin={audit?.isAdmin ?? false}
+            onAfterChange={() => void loadAudit(true)}
           />
         )}
 

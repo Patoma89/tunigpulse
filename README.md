@@ -1,11 +1,21 @@
-# TunigPulse v1.3.5
+# TunigPulse v2.0.0
 
 Hecho por **Patoma89** — Centro de diagnóstico, monitoreo térmico y optimización **Hardware-Aware** para Windows, construido con **Tauri v2 (Rust)** + **React + TypeScript + Tailwind CSS v4**.
 
 * **Web oficial (GitHub Pages):** https://patoma89.github.io/tunigpulse/
-* **Descargar v1.3.5:** [Releases (`TunigPulse_1.3.5_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
+* **Descargar v2.0.0:** [Releases (`TunigPulse_2.0.0_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
 
 ---
+
+## Novedades v2.0.0 (Laboratorio Pro, Auditoría Forense & BIOS / ZenTimings)
+
+* **Nueva pestaña Laboratorio Pro & BIOS** organizada en 3 sub-módulos (`Auditoría Forense`, `GPU & Streaming Lab`, `ZenTimings & BIOS Lab`) con trazabilidad completa en `journal.json`:
+  * **Bloqueador oficial WPBT OEM sin entrar a BIOS:** Detecta servicios/binarios OEM (`AsusUpdateCheck`, `ArmouryCrateService`, `GCCService`, `MSI_Center_Service`) y permite activar `DisableWpbtExecution = 1` con rollback seguro.
+  * **Radar de Estabilidad 7 días + Modo MSI PCIe + Topología USB:** Escanea `Microsoft-Windows-WHEA-Logger`, `nvlddmkm` / `Display` y `GamingServices` / `Xbox`, verifica `MSISupported` en GPU/NVMe/NIC PCIe y enumera controladoras USB xHCI.
+  * **Almacenamiento Mixto (NVMe + SSD + HDD):** Control reversible de *spin-down* en discos mecánicos (`DISKIDLE = 0` en corriente AC), verificación de `TRIM NTFS` y control de `pagefile`.
+  * **GPU & Streaming Single-PC Lab:** Detección y blindaje de **Meld Studio**, **OBS Studio** y software de display en coolers (**Thermalright TRCC**), telemetría `nvidia-smi` con alerta de consumo alto en reposo multimonitor, control reversible de **HAGS** con recomendación *hardware-aware*, chequeo de sondeo `GPU Power` en MSI Afterburner y guías de undervolt/sincronización para monitores sin VRR.
+  * **Evaluador ZenTimings & BIOS Lab (cero drivers Ring0/WinRing0):** Analiza y guarda tu perfil exportado o ingresado (`MCLK/UCLK/FCLK`, `1:1` vs `1:2`, `VSOC > 1.30V`, estabilidad térmica de `tREFI`, combinación `MCR + PowerDown`) más checklist BIOS personalizado según motherboard/CPU/GPU/RAM.
+* **Blindaje ampliado de utilidades y Game Pass:** Protege **Xbox / Game Pass**, **Calculadora**, **Bloc de notas** (sumando switch **Modo Edición `.ini`** para mostrar extensiones y carpetas ocultas) y **Herramienta de Recortes** (`cbdhsvc`).
 
 ## Novedades v1.3.5 (Fix Anuncios/Widgets Win11 24H2 + Feedback Inline)
 
