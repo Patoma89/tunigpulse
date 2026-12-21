@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import {
   AlertOctagon,
   AlertTriangle,
@@ -53,20 +53,31 @@ const SEVERITY_META: Record<
   },
 };
 
-export function AuditSection({ findings, healthScore, onNavigateTab }: AuditSectionProps) {
+export const AuditSection = memo(function AuditSection({
+  findings,
+  healthScore,
+  onNavigateTab,
+}: AuditSectionProps) {
   const [filter, setFilter] = useState<"all" | AuditSeverity>("all");
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
-  const counts = {
-    all: findings.length,
-    critical: findings.filter((f) => f.severity === "critical").length,
-    warning: findings.filter((f) => f.severity === "warning").length,
-    optimal: findings.filter((f) => f.severity === "optimal").length,
-    info: findings.filter((f) => f.severity === "info").length,
-  };
-
-  const visible =
-    filter === "all" ? findings : findings.filter((f) => f.severity === filter);
+  const { counts, visible } = useMemo(() => {
+    const nextCounts = {
+      all: findings.length,
+      critical: 0,
+      warning: 0,
+      optimal: 0,
+      info: 0,
+    };
+    const nextVisible: AuditFinding[] = [];
+    for (const f of findings) {
+      nextCounts[f.severity] += 1;
+      if (filter === "all" || f.severity === filter) {
+        nextVisible.push(f);
+      }
+    }
+    return { counts: nextCounts, visible: nextVisible };
+  }, [findings, filter]);
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -228,4 +239,4 @@ export function AuditSection({ findings, healthScore, onNavigateTab }: AuditSect
       </div>
     </section>
   );
-}
+});

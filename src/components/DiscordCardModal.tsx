@@ -335,21 +335,26 @@ export function DiscordCardModal({
   const [latestBench, setLatestBench] = useState<BenchmarkResult | null>(null);
   const [includeBenchmark, setIncludeBenchmark] = useState(true);
   const [privacyMode, setPrivacyMode] = useState(false);
-  const [appVersion, setAppVersion] = useState("2.0.2");
+  const [appVersion, setAppVersion] = useState("2.0.3");
   const [copiedPng, setCopiedPng] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    void getBenchmarkHistory()
-      .then((items) => setLatestBench(items[0] ?? null))
-      .catch(() => {});
-    void getAppSettings()
-      .then((cfg) => setPrivacyMode(cfg.privacyMode))
-      .catch(() => {});
-    void getVersion()
-      .then((v) => setAppVersion(v))
-      .catch(() => {});
+    let active = true;
+    void Promise.all([
+      getBenchmarkHistory().catch(() => [] as BenchmarkResult[]),
+      getAppSettings().catch(() => null),
+      getVersion().catch(() => "2.0.3"),
+    ]).then(([items, cfg, version]) => {
+      if (!active) return;
+      setLatestBench(items[0] ?? null);
+      if (cfg) setPrivacyMode(cfg.privacyMode);
+      setAppVersion(version);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {

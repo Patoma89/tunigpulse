@@ -55,6 +55,8 @@ export function NetworkView({ chassis, isAdmin }: NetworkViewProps) {
   const [liveSamples, setLiveSamples] = useState<LivePingSample[]>([]);
   const monitorTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const monitorCountRef = useRef(0);
+  const monitorSessionRef = useRef(0);
+  const monitorInFlightRef = useRef(false);
 
   // DNS benchmark
   const [dnsResults, setDnsResults] = useState<DnsBenchmarkResult[] | null>(null);
@@ -79,6 +81,8 @@ export function NetworkView({ chassis, isAdmin }: NetworkViewProps) {
   }, [loadAudit]);
 
   const stopMonitor = useCallback(() => {
+    monitorSessionRef.current += 1;
+    monitorInFlightRef.current = false;
     if (monitorTimerRef.current) {
       clearInterval(monitorTimerRef.current);
       monitorTimerRef.current = null;
@@ -88,6 +92,8 @@ export function NetworkView({ chassis, isAdmin }: NetworkViewProps) {
 
   useEffect(() => {
     return () => {
+      monitorSessionRef.current += 1;
+      monitorInFlightRef.current = false;
       if (monitorTimerRef.current) {
         clearInterval(monitorTimerRef.current);
       }
@@ -113,25 +119,39 @@ export function NetworkView({ chassis, isAdmin }: NetworkViewProps) {
       return;
     }
     const targetHost = resolveMonitorHost();
+    const sessionId = monitorSessionRef.current + 1;
+    monitorSessionRef.current = sessionId;
+    monitorInFlightRef.current = false;
     setFeedback(null);
     setLiveSamples([]);
     monitorCountRef.current = 0;
     setMonitoring(true);
 
     const runTick = async () => {
+      if (monitorSessionRef.current !== sessionId || monitorInFlightRef.current) {
+        return;
+      }
       if (monitorCountRef.current >= 30) {
         stopMonitor();
         return;
       }
+      monitorInFlightRef.current = true;
       monitorCountRef.current += 1;
       try {
         const sample = await pingSingleSample(targetHost);
+        if (monitorSessionRef.current !== sessionId) return;
         setLiveSamples((prev) => [...prev, sample]);
       } catch (err) {
+        if (monitorSessionRef.current !== sessionId) return;
         setFeedback({ ok: false, msg: String(err) });
         stopMonitor();
+        return;
+      } finally {
+        if (monitorSessionRef.current === sessionId) {
+          monitorInFlightRef.current = false;
+        }
       }
-      if (monitorCountRef.current >= 30) {
+      if (monitorSessionRef.current === sessionId && monitorCountRef.current >= 30) {
         stopMonitor();
       }
     };

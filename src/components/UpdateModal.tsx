@@ -82,7 +82,9 @@ export function UpdateModal({ initialInfo, onClose }: UpdateModalProps) {
 
         {loading ? (
           <div className="py-10 flex items-center justify-center gap-2 text-xs text-zinc-400">
-            <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
+            <span className="inline-flex animate-spin">
+              <Loader2 className="w-4 h-4 text-cyan-400" />
+            </span>
             Consultando GitHub Releases (Patoma89/tunigpulse)...
           </div>
         ) : errorMsg ? (
@@ -148,7 +150,9 @@ export function UpdateModal({ initialInfo, onClose }: UpdateModalProps) {
             disabled={loading}
             className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-300 text-xs font-medium border border-white/10 flex items-center gap-1.5 cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span className={loading ? "inline-flex animate-spin" : "inline-flex"}>
+              <RefreshCw className="w-3.5 h-3.5" />
+            </span>
             Reintentar
           </button>
 
@@ -169,7 +173,9 @@ export function UpdateModal({ initialInfo, onClose }: UpdateModalProps) {
                 className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 text-xs font-bold flex items-center gap-2 cursor-pointer"
               >
                 {downloading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span className="inline-flex animate-spin">
+                    <Loader2 className="w-4 h-4" />
+                  </span>
                 ) : (
                   <ArrowDownToLine className="w-4 h-4" />
                 )}

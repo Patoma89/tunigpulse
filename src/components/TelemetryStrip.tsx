@@ -1,5 +1,11 @@
+import { memo } from "react";
 import { Cpu, HardDrive, MemoryStick, Wifi } from "lucide-react";
 import type { LiveTelemetry, SystemProfile } from "../types/system";
+
+function formatRate(kbps: number): string {
+  if (kbps >= 1024) return `${(kbps / 1024).toFixed(1)} MB/s`;
+  return `${kbps.toFixed(0)} KB/s`;
+}
 
 interface TelemetryStripProps {
   telemetry: LiveTelemetry | null;
@@ -37,15 +43,14 @@ function Sparkline({ values }: { values: number[] }) {
   );
 }
 
-export function TelemetryStrip({ telemetry, cpuHistory, profile }: TelemetryStripProps) {
+export const TelemetryStrip = memo(function TelemetryStrip({
+  telemetry,
+  cpuHistory,
+  profile,
+}: TelemetryStripProps) {
   const primaryDisk =
     profile?.disks.find((d) => d.mountPoints.some((m) => m.startsWith("C:"))) ??
     profile?.disks[0];
-
-  const formatRate = (kbps: number) => {
-    if (kbps >= 1024) return `${(kbps / 1024).toFixed(1)} MB/s`;
-    return `${kbps.toFixed(0)} KB/s`;
-  };
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -169,4 +174,4 @@ export function TelemetryStrip({ telemetry, cpuHistory, profile }: TelemetryStri
       </div>
     </div>
   );
-}
+});

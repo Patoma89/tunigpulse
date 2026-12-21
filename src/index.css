@@ -127,6 +127,11 @@
   box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.55);
 }
 
+.tp-list-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
+
 .bg-tech-grid {
   background-image:
     radial-gradient(circle at 18% 0%, var(--tp-glow-1), transparent 36%),

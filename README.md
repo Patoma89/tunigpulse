@@ -1,11 +1,17 @@
-# TunigPulse v2.0.2
+# TunigPulse v2.0.3
 
 Hecho por **Patoma89** — Centro de diagnóstico, monitoreo térmico y optimización **Hardware-Aware** para Windows, construido con **Tauri v2 (Rust)** + **React + TypeScript + Tailwind CSS v4**.
 
 * **Web oficial (GitHub Pages):** https://patoma89.github.io/tunigpulse/
-* **Descargar v2.0.2:** [Releases (`TunigPulse_2.0.2_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
+* **Descargar v2.0.3:** [Releases (`TunigPulse_2.0.3_x64-setup.exe` y portable)](https://github.com/Patoma89/tunigpulse/releases/latest)
 
 ---
+
+## Novedades v2.0.3 (Rendimiento React & Code-Splitting)
+
+* **Code-Splitting y Preload-on-Hover (`-44%` de JS inicial):** Bundle inicial reducido de `493.0 KB` a `275.9 KB` (`85.87 kB` gzip) con `React.lazy` para las 11 pestañas secundarias y 3 modales, más precarga al pasar el mouse o enfocar.
+* **Telemetría en vivo aislada (`DashboardLiveSection`):** El polling cada `1.5s` solo corre en el Dashboard y no re-renderiza `Sidebar`, `AuditSection` ni otras pestañas.
+* **Cero waterfalls, canvas/gráficos y listas optimizadas:** `Promise.all` en modales, guardas anti-solapamiento en `ThermalsView` y Monitor 30s de Red, `LiveGpuBenchPulse` en reposo sin bucle 60 FPS, `InteractiveChart` memoizado, `useDeferredValue` en Gaming, `content-visibility: auto` en listas largas y **0 warnings** en `cargo clippy --all-targets -- -D warnings`.
 
 ## Novedades v2.0.2 (Fix Crítico de Bloqueo al Abrir Enlaces + Caché Instantánea en Laboratorio Pro)
 

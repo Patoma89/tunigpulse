@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowUpCircle,
@@ -33,6 +33,12 @@ import type {
 } from "../types/system";
 
 type SubTab = "debloat" | "oem" | "winget" | "kit";
+
+const DEFAULT_ESSENTIAL_IDS = new Set([
+  "Discord.Discord",
+  "7zip.7zip",
+  "Microsoft.VCRedist.2015+.x64",
+]);
 
 const RED_LIST_BADGES = [
   "Microsoft Store",
@@ -112,7 +118,7 @@ export function DebloatView() {
       setEssentialsLoadedOnce(true);
       const sel: Record<string, boolean> = {};
       for (const app of list) {
-        if (!app.installed && ["Discord.Discord", "7zip.7zip", "Microsoft.VCRedist.2015+.x64"].includes(app.wingetId)) {
+        if (!app.installed && DEFAULT_ESSENTIAL_IDS.has(app.wingetId)) {
           sel[app.wingetId] = true;
         }
       }
@@ -137,11 +143,26 @@ export function DebloatView() {
     }
   }, [subTab, upgradesLoadedOnce, loadWinget, essentialsLoadedOnce, loadEssentials]);
 
-  const installedSafe = scan?.safeItems.filter((i) => i.installed) ?? [];
-  const installedOptional = scan?.optionalItems.filter((i) => i.installed) ?? [];
-  const chosenIds = [...installedSafe, ...installedOptional]
-    .filter((i) => selectedIds[i.id] && !i.blockedReason)
-    .map((i) => i.id);
+  const { installedSafe, installedOptional, chosenIds } = useMemo(() => {
+    const safe: DebloatScanState["safeItems"] = [];
+    const opt: DebloatScanState["optionalItems"] = [];
+    const chosen: string[] = [];
+    if (scan) {
+      for (const i of scan.safeItems) {
+        if (i.installed) {
+          safe.push(i);
+          if (selectedIds[i.id] && !i.blockedReason) chosen.push(i.id);
+        }
+      }
+      for (const i of scan.optionalItems) {
+        if (i.installed) {
+          opt.push(i);
+          if (selectedIds[i.id] && !i.blockedReason) chosen.push(i.id);
+        }
+      }
+    }
+    return { installedSafe: safe, installedOptional: opt, chosenIds: chosen };
+  }, [scan, selectedIds]);
 
   const handleRemoveSelected = async () => {
     if (chosenIds.length === 0 || removing) return;
@@ -533,7 +554,7 @@ export function DebloatView() {
               {upgrades.map((u) => (
                 <label
                   key={u.id}
-                  className="rounded-xl bg-white/[0.02] border border-white/8 p-3.5 flex items-center justify-between gap-3 text-xs cursor-pointer"
+                  className="tp-list-item rounded-xl bg-white/[0.02] border border-white/8 p-3.5 flex items-center justify-between gap-3 text-xs cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <input
@@ -638,7 +659,7 @@ export function DebloatView() {
               {essentials.map((app) => (
                 <label
                   key={app.wingetId}
-                  className={`rounded-xl border p-3.5 flex items-start justify-between gap-3 text-xs transition-colors ${
+                  className={`tp-list-item rounded-xl border p-3.5 flex items-start justify-between gap-3 text-xs transition-colors ${
                     app.installed
                       ? "bg-emerald-500/[0.04] border-emerald-500/20 cursor-default"
                       : "bg-white/[0.02] border-white/8 hover:border-cyan-500/30 cursor-pointer"

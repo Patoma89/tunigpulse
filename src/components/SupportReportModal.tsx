@@ -10,48 +10,45 @@ export function SupportReportModal({ onClose }: SupportReportModalProps) {
   const [report, setReport] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [privacyMode, setPrivacyMode] = useState(false);
-  const [ready, setReady] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let active = true;
-    getAppSettings()
-      .then((cfg) => {
-        if (active) setPrivacyMode(cfg.privacyMode);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setReady(true);
-      });
+    const init = async () => {
+      setLoading(true);
+      let initialPrivacy = false;
+      try {
+        const cfg = await getAppSettings();
+        initialPrivacy = cfg.privacyMode;
+        if (active) setPrivacyMode(initialPrivacy);
+      } catch {
+        // Use default privacy setting
+      }
+      try {
+        const res = await fetchSupportReport(initialPrivacy);
+        if (active) setReport(res);
+      } catch (err) {
+        if (active) setReport(`Error generando reporte: ${String(err)}`);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void init();
     return () => {
       active = false;
     };
   }, []);
 
-  useEffect(() => {
-    if (!ready) return;
-    let active = true;
-    setLoading(true);
-    fetchSupportReport(privacyMode)
-      .then((res) => {
-        if (active) setReport(res);
-      })
-      .catch((err) => {
-        if (active) setReport(`Error generando reporte: ${String(err)}`);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [privacyMode, ready]);
-
   const handleTogglePrivacy = (checked: boolean) => {
     setPrivacyMode(checked);
+    setLoading(true);
     void getAppSettings()
       .then((cfg) => saveAppSettings({ ...cfg, privacyMode: checked }))
       .catch(() => {});
+    void fetchSupportReport(checked)
+      .then((res) => setReport(res))
+      .catch((err) => setReport(`Error generando reporte: ${String(err)}`))
+      .finally(() => setLoading(false));
   };
 
   const handleCopy = async () => {
@@ -87,7 +84,9 @@ export function SupportReportModal({ onClose }: SupportReportModalProps) {
         <div className="rounded-xl bg-[#080b12] border border-white/10 p-4 max-h-[420px] overflow-auto">
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-12 text-sm text-zinc-400">
-              <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
+              <span className="inline-flex animate-spin">
+                <Loader2 className="w-4 h-4 text-cyan-400" />
+              </span>
               Leyendo Visor de Eventos y Minidumps...
             </div>
           ) : (

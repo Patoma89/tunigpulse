@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   Activity,
@@ -27,7 +27,11 @@ import {
 } from "../lib/tauri";
 import type { BenchmarkProgressEvent, BenchmarkResult } from "../types/system";
 
-function LiveGpuBenchPulse({ active }: { active: boolean }) {
+const LiveGpuBenchPulse = memo(function LiveGpuBenchPulse({
+  active,
+}: {
+  active: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -36,19 +40,22 @@ function LiveGpuBenchPulse({ active }: { active: boolean }) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    const W = 520;
+    const H = 128;
+    // Set intrinsic dimensions once per mount/effect instead of every frame.
+    if (canvas.width !== W || canvas.height !== H) {
+      canvas.width = W;
+      canvas.height = H;
+    }
+
     let animId = 0;
     let t = 0;
 
-    const draw = () => {
-      const W = 520;
-      const H = 128;
-      canvas.width = W;
-      canvas.height = H;
-
+    const drawFrame = () => {
       ctx.fillStyle = "#060910";
       ctx.fillRect(0, 0, W, H);
 
-      // Animated grid + shader wave visualization
+      // Grid + shader wave visualization
       ctx.strokeStyle = "rgba(34, 211, 238, 0.12)";
       ctx.lineWidth = 1;
       for (let x = 0; x < W; x += 26) {
@@ -63,9 +70,6 @@ function LiveGpuBenchPulse({ active }: { active: boolean }) {
         ctx.lineTo(W, y);
         ctx.stroke();
       }
-
-      const speed = active ? 0.08 : 0.025;
-      t += speed;
 
       for (let layer = 0; layer < 3; layer++) {
         ctx.beginPath();
@@ -83,11 +87,20 @@ function LiveGpuBenchPulse({ active }: { active: boolean }) {
         }
         ctx.stroke();
       }
-
-      animId = requestAnimationFrame(draw);
     };
 
-    animId = requestAnimationFrame(draw);
+    if (!active) {
+      drawFrame();
+      return;
+    }
+
+    const animate = () => {
+      t += 0.08;
+      drawFrame();
+      animId = requestAnimationFrame(animate);
+    };
+
+    animId = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(animId);
   }, [active]);
 
@@ -97,7 +110,7 @@ function LiveGpuBenchPulse({ active }: { active: boolean }) {
       className="w-full h-28 rounded-xl border border-cyan-500/25 block"
     />
   );
-}
+});
 
 function DeltaPill({
   label,
@@ -318,7 +331,9 @@ export function BenchmarkView() {
               className="px-5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 text-xs font-bold flex items-center gap-2 cursor-pointer"
             >
               {running ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <span className="inline-flex animate-spin">
+                  <Loader2 className="w-4 h-4" />
+                </span>
               ) : (
                 <Play className="w-4 h-4" />
               )}

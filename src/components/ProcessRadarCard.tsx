@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Activity, Lock, Shield, XCircle } from "lucide-react";
 import { terminateUserProcess } from "../lib/tauri";
 import type { TopProcessInfo } from "../types/system";
@@ -8,7 +8,7 @@ interface ProcessRadarCardProps {
   onProcessClosed?: () => void;
 }
 
-export function ProcessRadarCard({
+export const ProcessRadarCard = memo(function ProcessRadarCard({
   processes,
   onProcessClosed,
 }: ProcessRadarCardProps) {
@@ -164,4 +164,4 @@ export function ProcessRadarCard({
       )}
     </section>
   );
-}
+});

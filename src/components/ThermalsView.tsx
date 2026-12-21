@@ -41,12 +41,34 @@ const DEFAULT_THRESHOLDS: ThermalThresholds = {
   soundEnabled: false,
 };
 
+let cachedThresholds: ThermalThresholds | null = null;
+
 function loadThresholds(): ThermalThresholds {
+  if (cachedThresholds) return cachedThresholds;
   try {
     const raw = localStorage.getItem(THRESHOLDS_KEY);
-    if (raw) return { ...DEFAULT_THRESHOLDS, ...JSON.parse(raw) };
+    if (raw) {
+      const parsed = JSON.parse(raw) as
+        | { v?: number; data?: Partial<ThermalThresholds> }
+        | Partial<ThermalThresholds>;
+      const data =
+        "v" in parsed && parsed.v === 1 && parsed.data ? parsed.data : parsed;
+      cachedThresholds = { ...DEFAULT_THRESHOLDS, ...data };
+      return cachedThresholds;
+    }
   } catch {}
-  return DEFAULT_THRESHOLDS;
+  cachedThresholds = DEFAULT_THRESHOLDS;
+  return cachedThresholds;
+}
+
+function persistThresholds(next: ThermalThresholds) {
+  cachedThresholds = next;
+  try {
+    localStorage.setItem(
+      THRESHOLDS_KEY,
+      JSON.stringify({ v: 1, data: next })
+    );
+  } catch {}
 }
 
 function playAlertChime() {
@@ -87,6 +109,15 @@ export function ThermalsView() {
   const [history, setHistory] = useState<Record<string, number[]>>({});
   const [timeLabels, setTimeLabels] = useState<string[]>([]);
   const lastAlertPlayedRef = useRef<number>(0);
+  const inFlightRef = useRef<boolean>(false);
+  const mountedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     thresholdsRef.current = thresholds;
@@ -126,9 +157,7 @@ export function ThermalsView() {
     setThresholds((prev) => {
       const next = { ...prev, ...patch };
       thresholdsRef.current = next;
-      try {
-        localStorage.setItem(THRESHOLDS_KEY, JSON.stringify(next));
-      } catch {}
+      persistThresholds(next);
       syncSettingsPatch({
         cpuWarnC: next.cpuWarn,
         cpuCritC: next.cpuCrit,
@@ -142,8 +171,11 @@ export function ThermalsView() {
   };
 
   const poll = useCallback(async (forceWmi = false) => {
+    if (inFlightRef.current && !forceWmi) return;
+    inFlightRef.current = true;
     try {
       const res = await getThermalSnapshot(forceWmi);
+      if (!mountedRef.current) return;
       setSnap(res);
       setTimeLabels((prev) => [...prev.slice(-39), res.sampledAt]);
       setMinMax((prev) => {
@@ -172,7 +204,8 @@ export function ThermalsView() {
         playAlertChime();
       }
     } finally {
-      setLoading(false);
+      inFlightRef.current = false;
+      if (mountedRef.current) setLoading(false);
     }
   }, []);
 
@@ -356,7 +389,9 @@ export function ThermalsView() {
       {/* Sensors Grid */}
       {loading && !snap ? (
         <div className="glass-panel rounded-2xl p-10 flex items-center justify-center gap-2 text-sm text-zinc-400">
-          <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
+          <span className="inline-flex animate-spin">
+            <Loader2 className="w-4 h-4 text-cyan-400" />
+          </span>
           Leyendo sensores térmicos...
         </div>
       ) : (

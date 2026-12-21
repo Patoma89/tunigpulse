@@ -544,7 +544,7 @@ export function MaintenanceView({ isAdmin }: MaintenanceViewProps) {
                   return (
                     <div
                       key={`${drv.deviceName}-${drv.version}-${idx}`}
-                      className="rounded-xl bg-white/[0.02] border border-white/8 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                      className="tp-list-item rounded-xl bg-white/[0.02] border border-white/8 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0 space-y-1 flex-1">
                         <div className="flex flex-wrap items-center gap-2">

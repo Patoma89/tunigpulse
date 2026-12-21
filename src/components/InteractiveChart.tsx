@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { memo, useId, useMemo, useRef, useState } from "react";
 
 export interface ChartSeries {
   label: string;
@@ -20,7 +20,7 @@ interface InteractiveChartProps {
   highlightNullPoints?: boolean;
 }
 
-export function InteractiveChart({
+export const InteractiveChart = memo(function InteractiveChart({
   series,
   height = 152,
   minY,
@@ -36,28 +36,6 @@ export function InteractiveChart({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const maxLen = Math.max(0, ...series.map((s) => s.values.length));
-  if (maxLen < 2) {
-    return (
-      <div className="h-36 flex items-center justify-center text-xs text-zinc-500 border border-dashed border-white/10 rounded-xl">
-        {emptyText}
-      </div>
-    );
-  }
-
-  const allNumeric = series.flatMap((s) =>
-    s.values.filter((v): v is number => v !== null && Number.isFinite(v))
-  );
-  if (warnThreshold !== undefined) allNumeric.push(warnThreshold);
-  if (critThreshold !== undefined) allNumeric.push(critThreshold);
-
-  const rawMin = allNumeric.length > 0 ? Math.min(...allNumeric) : 0;
-  const rawMax = allNumeric.length > 0 ? Math.max(...allNumeric) : 100;
-
-  const yMin = minY !== undefined ? minY : Math.max(0, Math.floor(rawMin * 0.85));
-  const yMax = maxY !== undefined ? maxY : Math.max(yMin + 10, Math.ceil(rawMax * 1.15));
-  const ySpan = Math.max(1, yMax - yMin);
-
   const W = 680;
   const H = height;
   const padX = 10;
@@ -65,29 +43,117 @@ export function InteractiveChart({
   const plotW = W - padX * 2;
   const plotH = H - padY * 2;
 
-  const toX = (i: number) => padX + (i / Math.max(1, maxLen - 1)) * plotW;
+  // Compute heavy geometry only when data/bounds change, never on mouse hover ticks.
+  const geometry = useMemo(() => {
+    let maxLen = 0;
+    let rawMin = Infinity;
+    let rawMax = -Infinity;
+
+    for (const s of series) {
+      if (s.values.length > maxLen) maxLen = s.values.length;
+      for (const v of s.values) {
+        if (v !== null && Number.isFinite(v)) {
+          if (v < rawMin) rawMin = v;
+          if (v > rawMax) rawMax = v;
+        }
+      }
+    }
+
+    if (maxLen < 2) return null;
+
+    if (warnThreshold !== undefined) {
+      if (warnThreshold < rawMin) rawMin = warnThreshold;
+      if (warnThreshold > rawMax) rawMax = warnThreshold;
+    }
+    if (critThreshold !== undefined) {
+      if (critThreshold < rawMin) rawMin = critThreshold;
+      if (critThreshold > rawMax) rawMax = critThreshold;
+    }
+
+    if (!Number.isFinite(rawMin)) rawMin = 0;
+    if (!Number.isFinite(rawMax)) rawMax = 100;
+
+    const yMin = minY !== undefined ? minY : Math.max(0, Math.floor(rawMin * 0.85));
+    const yMax = maxY !== undefined ? maxY : Math.max(yMin + 10, Math.ceil(rawMax * 1.15));
+    const ySpan = Math.max(1, yMax - yMin);
+
+    const xDenom = Math.max(1, maxLen - 1);
+    const toX = (i: number) => padX + (i / xDenom) * plotW;
+    const toY = (v: number) => {
+      const clamped = Math.min(yMax, Math.max(yMin, v));
+      return padY + plotH - ((clamped - yMin) / ySpan) * plotH;
+    };
+
+    const gridTicks = [0, 0.33, 0.66, 1].map((t) => Math.round(yMin + t * ySpan));
+
+    const primary = series[0];
+    let areaPoints = "";
+    if (primary) {
+      const coords: string[] = [];
+      let firstX = "";
+      let lastX = "";
+      for (let i = 0; i < primary.values.length; i++) {
+        const val = primary.values[i];
+        if (val !== null) {
+          const xStr = toX(i).toFixed(1);
+          if (!firstX) firstX = xStr;
+          lastX = xStr;
+          coords.push(`${xStr},${toY(val).toFixed(1)}`);
+        }
+      }
+      if (coords.length >= 2) {
+        areaPoints = `${firstX},${(H - padY).toFixed(1)} ${coords.join(" ")} ${lastX},${(H - padY).toFixed(1)}`;
+      }
+    }
+
+    const seriesPlots = series.map((s) => {
+      const ptsArr: string[] = [];
+      let lastVal: number | null = null;
+      for (let i = 0; i < s.values.length; i++) {
+        const v = s.values[i];
+        if (v !== null) {
+          ptsArr.push(`${toX(i).toFixed(1)},${toY(v).toFixed(1)}`);
+          lastVal = v;
+        }
+      }
+      return {
+        label: s.label,
+        color: s.color,
+        unit: s.unit,
+        pts: ptsArr.join(" "),
+        lastVal,
+        values: s.values,
+      };
+    });
+
+    return {
+      maxLen,
+      yMin,
+      yMax,
+      gridTicks,
+      areaPoints,
+      seriesPlots,
+      xDenom,
+      ySpan,
+    };
+  }, [series, H, plotW, plotH, minY, maxY, warnThreshold, critThreshold]);
+
+  if (!geometry) {
+    return (
+      <div className="h-36 flex items-center justify-center text-xs text-zinc-500 border border-dashed border-white/10 rounded-xl">
+        {emptyText}
+      </div>
+    );
+  }
+
+  const { maxLen, yMin, yMax, gridTicks, areaPoints, seriesPlots, xDenom, ySpan } =
+    geometry;
+  const toX = (i: number) => padX + (i / xDenom) * plotW;
   const toY = (v: number) => {
     const clamped = Math.min(yMax, Math.max(yMin, v));
     return padY + plotH - ((clamped - yMin) / ySpan) * plotH;
   };
-
-  const gridTicks = [0, 0.33, 0.66, 1].map((t) => Math.round(yMin + t * ySpan));
-
-  const primary = series[0];
-  const areaPoints = (() => {
-    if (!primary) return "";
-    const coords: string[] = [];
-    for (let i = 0; i < primary.values.length; i++) {
-      const val = primary.values[i];
-      if (val !== null) {
-        coords.push(`${toX(i).toFixed(1)},${toY(val).toFixed(1)}`);
-      }
-    }
-    if (coords.length < 2) return "";
-    const firstX = coords[0].split(",")[0];
-    const lastX = coords[coords.length - 1].split(",")[0];
-    return `${firstX},${(H - padY).toFixed(1)} ${coords.join(" ")} ${lastX},${(H - padY).toFixed(1)}`;
-  })();
+  const primary = seriesPlots[0];
 
   const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -166,15 +232,8 @@ export function InteractiveChart({
             <polygon points={areaPoints} fill={`url(#area-${gradId})`} />
           )}
 
-          {series.map((s) => {
-            const pts = s.values
-              .map((v, i) =>
-                v !== null ? `${toX(i).toFixed(1)},${toY(v).toFixed(1)}` : null
-              )
-              .filter((p): p is string => p !== null)
-              .join(" ");
-
-            if (!pts) return null;
+          {seriesPlots.map((s) => {
+            if (!s.pts) return null;
 
             return (
               <g key={s.label}>
@@ -184,7 +243,7 @@ export function InteractiveChart({
                   strokeWidth="2.4"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  points={pts}
+                  points={s.pts}
                 />
                 {highlightNullPoints &&
                   s.values.map((v, idx) =>
@@ -272,22 +331,19 @@ export function InteractiveChart({
       </div>
 
       <div className="flex flex-wrap gap-4 text-[11px] text-zinc-300">
-        {series.map((s) => {
-          const lastVal = [...s.values].reverse().find((v) => v !== null);
-          return (
-            <span key={s.label} className="flex items-center gap-1.5">
-              <span
-                className="w-2.5 h-2.5 rounded-full inline-block"
-                style={{ backgroundColor: s.color }}
-              />
-              {s.label}
-              {lastVal !== null && lastVal !== undefined
-                ? ` (${lastVal.toFixed(1)}${s.unit ?? unit})`
-                : ""}
-            </span>
-          );
-        })}
+        {seriesPlots.map((s) => (
+          <span key={s.label} className="flex items-center gap-1.5">
+            <span
+              className="w-2.5 h-2.5 rounded-full inline-block"
+              style={{ backgroundColor: s.color }}
+            />
+            {s.label}
+            {s.lastVal !== null
+              ? ` (${s.lastVal.toFixed(1)}${s.unit ?? unit})`
+              : ""}
+          </span>
+        ))}
       </div>
     </div>
   );
-}
+});

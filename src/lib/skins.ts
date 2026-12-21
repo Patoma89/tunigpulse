@@ -104,23 +104,32 @@ export const SKINS: SkinDefinition[] = [
   },
 ];
 
+const SKIN_BY_ID = new Map<SkinId, SkinDefinition>(
+  SKINS.map((s) => [s.id, s])
+);
+let cachedSkin: SkinId | null = null;
+
 export function getSkinById(id: SkinId): SkinDefinition {
-  return SKINS.find((s) => s.id === id) ?? SKINS[0];
+  return SKIN_BY_ID.get(id) ?? SKINS[0];
 }
 
 export function getInitialSkin(): SkinId {
+  if (cachedSkin) return cachedSkin;
   try {
     const saved = localStorage.getItem(SKIN_STORAGE_KEY) as SkinId | null;
-    if (saved && SKINS.some((s) => s.id === saved)) {
+    if (saved && SKIN_BY_ID.has(saved)) {
+      cachedSkin = saved;
       return saved;
     }
   } catch {
     // Ignore storage errors
   }
-  return "cyan";
+  cachedSkin = "cyan";
+  return cachedSkin;
 }
 
 export function applySkinToDocument(skinId: SkinId): void {
+  cachedSkin = skinId;
   document.documentElement.dataset.skin = skinId;
   try {
     localStorage.setItem(SKIN_STORAGE_KEY, skinId);

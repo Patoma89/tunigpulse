@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -100,9 +100,19 @@ export function CleanerView({ isAdmin, onAfterCleanup }: CleanerViewProps) {
     setSelectedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const selectedRoutineTargets =
-    scan?.routineTargets.filter((t) => selectedIds[t.id] && !t.blockedReason) ?? [];
-  const selectedRoutineMb = selectedRoutineTargets.reduce((acc, t) => acc + t.sizeMb, 0);
+  const { selectedRoutineTargets, selectedRoutineMb } = useMemo(() => {
+    const targets: NonNullable<CleanScanSummary["routineTargets"]> = [];
+    let totalMb = 0;
+    if (scan) {
+      for (const t of scan.routineTargets) {
+        if (selectedIds[t.id] && !t.blockedReason) {
+          targets.push(t);
+          totalMb += t.sizeMb;
+        }
+      }
+    }
+    return { selectedRoutineTargets: targets, selectedRoutineMb: totalMb };
+  }, [scan, selectedIds]);
 
   const handleRunTier1 = async () => {
     const ids = selectedRoutineTargets.map((t) => t.id);
@@ -683,7 +693,7 @@ export function CleanerView({ isAdmin, onAfterCleanup }: CleanerViewProps) {
                       return (
                         <div
                           key={file.path}
-                          className="rounded-xl bg-white/[0.02] border border-white/8 p-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                          className="tp-list-item rounded-xl bg-white/[0.02] border border-white/8 p-3 flex flex-wrap items-center justify-between gap-3 text-xs"
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">

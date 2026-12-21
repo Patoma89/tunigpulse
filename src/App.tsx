@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import {
+  startTransition,
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+} from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   ArrowRight,
   CircuitBoard,
   FileText,
+  Loader2,
   Minimize2,
   RefreshCw,
   Share2,
@@ -11,26 +18,27 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { AuditSection } from "./components/AuditSection";
-import { BenchmarkView } from "./components/BenchmarkView";
-import { CleanerView } from "./components/CleanerView";
-import { DebloatView } from "./components/DebloatView";
-import { DiscordCardModal } from "./components/DiscordCardModal";
-import { GamingView } from "./components/GamingView";
-import { HardwareProView } from "./components/HardwareProView";
-import { MaintenanceView } from "./components/MaintenanceView";
-import { NetworkView } from "./components/NetworkView";
-import { ProLabView } from "./components/ProLabView";
-import { ProcessRadarCard } from "./components/ProcessRadarCard";
-import { SecurityView } from "./components/SecurityView";
+import { DashboardLiveSection } from "./components/DashboardLiveSection";
 import { Sidebar } from "./components/Sidebar";
-import { SupportReportModal } from "./components/SupportReportModal";
-import { TelemetryStrip } from "./components/TelemetryStrip";
-import { ThermalsView } from "./components/ThermalsView";
-import { TweaksView } from "./components/TweaksView";
-import { UpdateModal } from "./components/UpdateModal";
+import {
+  LazyBenchmarkView,
+  LazyCleanerView,
+  LazyDebloatView,
+  LazyDiscordCardModal,
+  LazyGamingView,
+  LazyHardwareProView,
+  LazyMaintenanceView,
+  LazyNetworkView,
+  LazyProLabView,
+  LazySecurityView,
+  LazySupportReportModal,
+  LazyThermalsView,
+  LazyTweaksView,
+  LazyUpdateModal,
+  preloadModal,
+} from "./lib/lazyViews";
 import {
   checkAppUpdate,
-  fetchLiveTelemetry,
   fetchSystemAudit,
   hideToTray,
   relaunchAsAdmin,
@@ -38,10 +46,29 @@ import {
 import { applySkinToDocument, getInitialSkin, type SkinId } from "./lib/skins";
 import type {
   AppUpdateInfo,
-  LiveTelemetry,
   NavTabId,
   SystemAuditResponse,
 } from "./types/system";
+
+const TAB_LOADING_FALLBACK = (
+  <div className="glass-panel rounded-2xl p-8 flex items-center gap-3 text-xs text-zinc-400">
+    <span className="inline-flex animate-spin">
+      <Loader2 className="w-4 h-4 text-cyan-400" />
+    </span>
+    Cargando módulo...
+  </div>
+);
+
+const MODAL_LOADING_FALLBACK = (
+  <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="glass-panel rounded-2xl px-6 py-4 flex items-center gap-2.5 text-xs text-zinc-300">
+      <span className="inline-flex animate-spin">
+        <Loader2 className="w-4 h-4 text-cyan-400" />
+      </span>
+      Abriendo ventana...
+    </div>
+  </div>
+);
 
 const TAB_TITLES: Record<NavTabId, string> = {
   dashboard: "Diagnóstico y Salud del Sistema",
@@ -65,13 +92,29 @@ export function App() {
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [telemetry, setTelemetry] = useState<LiveTelemetry | null>(null);
-  const [cpuHistory, setCpuHistory] = useState<number[]>([]);
   const [showDiscordCard, setShowDiscordCard] = useState(false);
   const [showSupportModal, setShowSupportModal] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [skinId, setSkinId] = useState<SkinId>(() => getInitialSkin());
+
+  const handleSelectTab = useCallback((tab: NavTabId) => {
+    startTransition(() => {
+      setActiveTab(tab);
+    });
+  }, []);
+
+  const handleOpenUpdates = useCallback(() => setShowUpdateModal(true), []);
+  const handleCloseUpdates = useCallback(() => setShowUpdateModal(false), []);
+  const handleOpenDiscord = useCallback(() => setShowDiscordCard(true), []);
+  const handleCloseDiscord = useCallback(() => setShowDiscordCard(false), []);
+  const handleOpenSupport = useCallback(() => setShowSupportModal(true), []);
+  const handleCloseSupport = useCallback(() => setShowSupportModal(false), []);
+  const handleGotoHardware = useCallback(() => {
+    startTransition(() => {
+      setActiveTab("hardware");
+    });
+  }, []);
 
   useEffect(() => {
     applySkinToDocument(skinId);
@@ -106,36 +149,26 @@ export function App() {
     }
   }, []);
 
+  const handleAuditChanged = useCallback(() => {
+    void loadAudit(true);
+  }, [loadAudit]);
+
+  const handleRefreshAudit = useCallback(() => {
+    void loadAudit(true);
+  }, [loadAudit]);
+
   useEffect(() => {
     void loadAudit(false);
   }, [loadAudit]);
 
   useEffect(() => {
     const unlistenPromise = listen<NavTabId>("navigate-tab", (event) => {
-      setActiveTab(event.payload);
+      startTransition(() => {
+        setActiveTab(event.payload);
+      });
     });
     return () => {
       void unlistenPromise.then((unlisten) => unlisten());
-    };
-  }, []);
-
-  useEffect(() => {
-    let mounted = true;
-    const poll = async () => {
-      try {
-        const snap = await fetchLiveTelemetry();
-        if (!mounted) return;
-        setTelemetry(snap);
-        setCpuHistory((prev) => [...prev.slice(-29), snap.cpuUsagePercent]);
-      } catch {
-        // Ignore transient telemetry errors
-      }
-    };
-    void poll();
-    const timer = setInterval(poll, 1500);
-    return () => {
-      mounted = false;
-      clearInterval(timer);
     };
   }, []);
 
@@ -169,13 +202,13 @@ export function App() {
     <div className="h-screen overflow-hidden flex tp-app-bg bg-tech-grid text-zinc-100">
       <Sidebar
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         healthScore={audit?.healthScore ?? null}
         chassisLabel={chassisLabel}
         isAdmin={audit?.isAdmin ?? null}
         skinId={skinId}
         onChangeSkin={setSkinId}
-        onOpenUpdates={() => setShowUpdateModal(true)}
+        onOpenUpdates={handleOpenUpdates}
         availableUpdateVersion={
           updateInfo?.updateAvailable ? updateInfo.latestVersion : null
         }
@@ -222,7 +255,9 @@ export function App() {
             </button>
             <button
               disabled={!audit}
-              onClick={() => setShowSupportModal(true)}
+              onClick={handleOpenSupport}
+              onMouseEnter={() => preloadModal("support")}
+              onFocus={() => preloadModal("support")}
               className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-40 text-zinc-200 text-xs font-medium border border-white/10 flex items-center gap-2 transition-colors cursor-pointer"
             >
               <FileText className="w-4 h-4 text-emerald-400" />
@@ -230,7 +265,9 @@ export function App() {
             </button>
             <button
               disabled={!audit}
-              onClick={() => setShowDiscordCard(true)}
+              onClick={handleOpenDiscord}
+              onMouseEnter={() => preloadModal("discord")}
+              onFocus={() => preloadModal("discord")}
               className="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 disabled:opacity-40 text-cyan-200 text-xs font-semibold border border-cyan-500/30 flex items-center gap-2 transition-colors cursor-pointer"
             >
               <Share2 className="w-4 h-4 text-cyan-400" />
@@ -238,31 +275,22 @@ export function App() {
             </button>
             <button
               disabled={refreshing || loadingAudit}
-              onClick={() => void loadAudit(true)}
+              onClick={handleRefreshAudit}
               className="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer"
             >
-              <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
+              <span className={refreshing ? "inline-flex animate-spin" : "inline-flex"}>
+                <RefreshCw className="w-4 h-4" />
+              </span>
               Re-escanear
             </button>
           </div>
         </header>
 
-        {activeTab === "dashboard" && (
+        {activeTab === "dashboard" ? (
           <>
-            <TelemetryStrip
-              telemetry={telemetry}
-              cpuHistory={cpuHistory}
-              profile={audit?.profile ?? null}
-            />
+            <DashboardLiveSection profile={audit?.profile ?? null} />
 
-            <ProcessRadarCard
-              processes={telemetry?.topProcesses ?? []}
-              onProcessClosed={() => {
-                void fetchLiveTelemetry().then(setTelemetry).catch(() => {});
-              }}
-            />
-
-            {audit?.baseline && hasImprovement && (
+            {audit?.baseline && hasImprovement ? (
               <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-100">
                 <div className="flex items-center gap-2">
                   <TrendingUp className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -274,13 +302,13 @@ export function App() {
                   </span>
                 </div>
               </div>
-            )}
+            ) : null}
 
-            {error && (
+            {error ? (
               <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
                 Error al escanear el sistema: {error}
               </div>
-            )}
+            ) : null}
 
             {loadingAudit && !audit ? (
               <div className="space-y-4">
@@ -290,121 +318,113 @@ export function App() {
                   <div className="h-16 bg-white/5 rounded-xl" />
                 </div>
               </div>
-            ) : (
-              audit && (
-                <>
-                  <AuditSection
-                    findings={audit.findings}
-                    healthScore={audit.healthScore}
-                    onNavigateTab={setActiveTab}
-                  />
+            ) : audit ? (
+              <>
+                <AuditSection
+                  findings={audit.findings}
+                  healthScore={audit.healthScore}
+                  onNavigateTab={handleSelectTab}
+                />
 
-                  <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 text-xs">
-                      <div className="p-2 rounded-xl bg-cyan-500/15 border border-cyan-500/25">
-                        <CircuitBoard className="w-4 h-4 text-cyan-400" />
-                      </div>
-                      <div>
-                        <strong className="text-white block">
-                          ¿Querés ver Motherboard, BIOS, Slots de RAM, Caché L2/L3 y SMART completo?
-                        </strong>
-                        <span className="text-zinc-400">
-                          Movimos el detalle técnico completo a la pestaña dedicada Mi Hardware.
-                        </span>
-                      </div>
+                <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 text-xs">
+                    <div className="p-2 rounded-xl bg-cyan-500/15 border border-cyan-500/25">
+                      <CircuitBoard className="w-4 h-4 text-cyan-400" />
                     </div>
-                    <button
-                      onClick={() => setActiveTab("hardware")}
-                      className="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 text-xs font-semibold border border-cyan-500/30 flex items-center gap-1.5 cursor-pointer"
-                    >
-                      Ir a Mi Hardware
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                    <div>
+                      <strong className="text-white block">
+                        ¿Querés ver Motherboard, BIOS, Slots de RAM, Caché L2/L3 y SMART completo?
+                      </strong>
+                      <span className="text-zinc-400">
+                        Movimos el detalle técnico completo a la pestaña dedicada Mi Hardware.
+                      </span>
+                    </div>
                   </div>
-                </>
-              )
-            )}
+                  <button
+                    onClick={handleGotoHardware}
+                    className="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 text-xs font-semibold border border-cyan-500/30 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    Ir a Mi Hardware
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </>
+            ) : null}
           </>
-        )}
-
-        {activeTab === "hardware" && (
-          <HardwareProView
-            profile={audit?.profile ?? null}
-            isAdmin={audit?.isAdmin ?? false}
-          />
-        )}
-
-        {activeTab === "prolab" && (
-          <ProLabView
-            profile={audit?.profile ?? null}
-            isAdmin={audit?.isAdmin ?? false}
-            onAfterChange={() => void loadAudit(true)}
-            onNavigateTab={setActiveTab}
-          />
-        )}
-
-        {activeTab === "thermals" && <ThermalsView />}
-
-        {activeTab === "benchmark" && <BenchmarkView />}
-
-        {activeTab === "cleaner" && (
-          <CleanerView
-            isAdmin={audit?.isAdmin ?? false}
-            onAfterCleanup={() => void loadAudit(true)}
-          />
-        )}
-
-        {activeTab === "tweaks" && (
-          <TweaksView
-            profile={audit?.profile ?? null}
-            onAfterChange={() => void loadAudit(true)}
-          />
-        )}
-
-        {activeTab === "gaming" && (
-          <GamingView
-            isAdmin={audit?.isAdmin ?? false}
-            onAfterChange={() => void loadAudit(true)}
-          />
-        )}
-
-        {activeTab === "network" && (
-          <NetworkView
-            chassis={audit?.profile.os.chassis ?? "unknown"}
-            isAdmin={audit?.isAdmin ?? false}
-          />
-        )}
-
-        {activeTab === "debloat" && <DebloatView />}
-
-        {activeTab === "maintenance" && (
-          <MaintenanceView isAdmin={audit?.isAdmin ?? false} />
-        )}
-
-        {activeTab === "security" && (
-          <SecurityView
-            isAdmin={audit?.isAdmin ?? false}
-            onAfterRevert={() => void loadAudit(true)}
-          />
+        ) : (
+          <Suspense fallback={TAB_LOADING_FALLBACK}>
+            {activeTab === "hardware" ? (
+              <LazyHardwareProView
+                profile={audit?.profile ?? null}
+                isAdmin={audit?.isAdmin ?? false}
+              />
+            ) : activeTab === "prolab" ? (
+              <LazyProLabView
+                profile={audit?.profile ?? null}
+                isAdmin={audit?.isAdmin ?? false}
+                onAfterChange={handleAuditChanged}
+                onNavigateTab={handleSelectTab}
+              />
+            ) : activeTab === "thermals" ? (
+              <LazyThermalsView />
+            ) : activeTab === "benchmark" ? (
+              <LazyBenchmarkView />
+            ) : activeTab === "cleaner" ? (
+              <LazyCleanerView
+                isAdmin={audit?.isAdmin ?? false}
+                onAfterCleanup={handleAuditChanged}
+              />
+            ) : activeTab === "tweaks" ? (
+              <LazyTweaksView
+                profile={audit?.profile ?? null}
+                onAfterChange={handleAuditChanged}
+              />
+            ) : activeTab === "gaming" ? (
+              <LazyGamingView
+                isAdmin={audit?.isAdmin ?? false}
+                onAfterChange={handleAuditChanged}
+              />
+            ) : activeTab === "network" ? (
+              <LazyNetworkView
+                chassis={audit?.profile.os.chassis ?? "unknown"}
+                isAdmin={audit?.isAdmin ?? false}
+              />
+            ) : activeTab === "debloat" ? (
+              <LazyDebloatView />
+            ) : activeTab === "maintenance" ? (
+              <LazyMaintenanceView isAdmin={audit?.isAdmin ?? false} />
+            ) : activeTab === "security" ? (
+              <LazySecurityView
+                isAdmin={audit?.isAdmin ?? false}
+                onAfterRevert={handleAuditChanged}
+              />
+            ) : null}
+          </Suspense>
         )}
       </main>
 
-      {showDiscordCard && audit && (
-        <DiscordCardModal
-          audit={audit}
-          skinId={skinId}
-          onClose={() => setShowDiscordCard(false)}
-        />
-      )}
-      {showSupportModal && (
-        <SupportReportModal onClose={() => setShowSupportModal(false)} />
-      )}
-      {showUpdateModal && (
-        <UpdateModal
-          initialInfo={updateInfo}
-          onClose={() => setShowUpdateModal(false)}
-        />
-      )}
+      {showDiscordCard && audit ? (
+        <Suspense fallback={MODAL_LOADING_FALLBACK}>
+          <LazyDiscordCardModal
+            audit={audit}
+            skinId={skinId}
+            onClose={handleCloseDiscord}
+          />
+        </Suspense>
+      ) : null}
+      {showSupportModal ? (
+        <Suspense fallback={MODAL_LOADING_FALLBACK}>
+          <LazySupportReportModal onClose={handleCloseSupport} />
+        </Suspense>
+      ) : null}
+      {showUpdateModal ? (
+        <Suspense fallback={MODAL_LOADING_FALLBACK}>
+          <LazyUpdateModal
+            initialInfo={updateInfo}
+            onClose={handleCloseUpdates}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

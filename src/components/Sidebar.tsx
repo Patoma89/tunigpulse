@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import {
   Activity,
@@ -17,6 +17,7 @@ import {
   Trash2,
   Wifi,
 } from "lucide-react";
+import { preloadModal, preloadTab } from "../lib/lazyViews";
 import { getSkinById, SKINS, type SkinId } from "../lib/skins";
 import type { NavTabId } from "../types/system";
 
@@ -53,7 +54,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "security", label: "Centro de Seguridad", icon: ShieldCheck },
 ];
 
-export function Sidebar({
+export const Sidebar = memo(function Sidebar({
   activeTab,
   onSelectTab,
   healthScore,
@@ -65,7 +66,7 @@ export function Sidebar({
   availableUpdateVersion,
 }: SidebarProps) {
   const currentSkin = getSkinById(skinId);
-  const [appVersion, setAppVersion] = useState("2.0.2");
+  const [appVersion, setAppVersion] = useState("2.0.3");
 
   useEffect(() => {
     void getVersion()
@@ -98,6 +99,8 @@ export function Sidebar({
               <button
                 key={item.id}
                 onClick={() => onSelectTab(item.id)}
+                onMouseEnter={() => preloadTab(item.id)}
+                onFocus={() => preloadTab(item.id)}
                 className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-medium transition-all cursor-pointer ${
                   isActive
                     ? "bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shadow-sm"
@@ -204,6 +207,8 @@ export function Sidebar({
           </div>
           <button
             onClick={onOpenUpdates}
+            onMouseEnter={() => preloadModal("update")}
+            onFocus={() => preloadModal("update")}
             className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer border ${
               availableUpdateVersion
                 ? "bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border-cyan-400/40 shadow-sm"
@@ -222,4 +227,4 @@ export function Sidebar({
       </div>
     </aside>
   );
-}
+});

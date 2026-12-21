@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   AlertTriangle,
@@ -105,24 +111,31 @@ export function GamingView({ isAdmin = false, onAfterChange }: GamingViewProps) 
   };
 
   const handleAddWatchedGame = () => {
-    if (!appSettings) return;
     let exe = newGameExe.trim();
     if (!exe) return;
     if (!exe.toLowerCase().endsWith(".exe")) exe = `${exe}.exe`;
-    if (appSettings.autoGamingExes.some((x) => x.toLowerCase() === exe.toLowerCase())) {
-      setNewGameExe("");
-      return;
-    }
-    updateSettingsPatch({
-      autoGamingExes: [...appSettings.autoGamingExes, exe],
+    const exeLower = exe.toLowerCase();
+    setAppSettings((prev) => {
+      if (!prev) return prev;
+      if (prev.autoGamingExes.some((x) => x.toLowerCase() === exeLower)) {
+        return prev;
+      }
+      const next = { ...prev, autoGamingExes: [...prev.autoGamingExes, exe] };
+      void saveAppSettings(next).catch((err) => setErrorMsg(String(err)));
+      return next;
     });
     setNewGameExe("");
   };
 
   const handleRemoveWatchedGame = (exe: string) => {
-    if (!appSettings) return;
-    updateSettingsPatch({
-      autoGamingExes: appSettings.autoGamingExes.filter((x) => x !== exe),
+    setAppSettings((prev) => {
+      if (!prev) return prev;
+      const next = {
+        ...prev,
+        autoGamingExes: prev.autoGamingExes.filter((x) => x !== exe),
+      };
+      void saveAppSettings(next).catch((err) => setErrorMsg(String(err)));
+      return next;
     });
   };
 
@@ -188,16 +201,25 @@ export function GamingView({ isAdmin = false, onAfterChange }: GamingViewProps) 
     }
   };
 
-  const filteredStartup = startup.filter(
-    (s) =>
-      s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.command.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const deferredQuery = useDeferredValue(searchQuery);
 
-  const selectedRamMb =
-    boost?.runningCandidates
-      .filter((c) => selectedExes[c.exeName])
-      .reduce((acc, c) => acc + c.ramMb, 0) ?? 0;
+  const filteredStartup = useMemo(() => {
+    const q = deferredQuery.trim().toLowerCase();
+    if (!q) return startup;
+    return startup.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) || s.command.toLowerCase().includes(q)
+    );
+  }, [startup, deferredQuery]);
+
+  const selectedRamMb = useMemo(() => {
+    if (!boost) return 0;
+    let sum = 0;
+    for (const c of boost.runningCandidates) {
+      if (selectedExes[c.exeName]) sum += c.ramMb;
+    }
+    return sum;
+  }, [boost, selectedExes]);
 
   return (
     <div className="space-y-6">
@@ -558,7 +580,7 @@ export function GamingView({ isAdmin = false, onAfterChange }: GamingViewProps) 
               return (
                 <div
                   key={item.id}
-                  className="rounded-xl bg-white/[0.02] border border-white/8 p-3.5 flex items-center justify-between gap-4"
+                  className="tp-list-item rounded-xl bg-white/[0.02] border border-white/8 p-3.5 flex items-center justify-between gap-4"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
